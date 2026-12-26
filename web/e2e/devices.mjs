@@ -131,6 +131,11 @@ test('two devices, independent lists, SSE, PWA restart offline and per-field mer
     await b.reload({ waitUntil: 'domcontentloaded' });
     await b.locator('.haul-sync-btn[data-status=offline]').waitFor();
     await item(b, 'Piñones extra').waitFor();
+    const offline = b.locator('.haul-sync-btn[data-status=offline]');
+    await offline.locator('b').waitFor();
+    const pending = await offline.locator('b').innerText();
+    assert.ok(Number(pending) >= 2);
+    assert.ok((await offline.getAttribute('aria-label')).includes('Cambios pendientes · ' + pending));
     await editNote(a, 'Llet', 'sense lactosa');
     await add(a, 'Cafè');
     await synced(a);

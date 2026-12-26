@@ -1,0 +1,3 @@
+The pull-to-refresh indicator now clears even when the server responds instantly.
+A separate badge keeps pending changes visible with longer translations.
+Pulling down on a local list no longer requests a refresh.

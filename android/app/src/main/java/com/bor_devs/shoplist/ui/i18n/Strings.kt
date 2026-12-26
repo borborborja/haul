@@ -180,7 +180,7 @@ private val ES = Strings(
         "other" to "General/Otros"),
     resetBtn = "Restaurar de Fábrica", completed = "Completados", progress = "Progreso", cancel = "Cancelar",
     sync = "Sincronización", createList = "Crear Lista", join = "Unirse", disconnect = "Desconectar",
-    modePlan = "Planificador", modeShop = "Comprar", manageCatalog = "Gestión del Catálogo",
+    modePlan = "Planificar", modeShop = "Comprar", manageCatalog = "Gestión del Catálogo",
     tabAccount = "Cuenta", tabCatalog = "Catálogo", tabOther = "Otros", tabAbout = "Sobre",
     updateAvailable = "Actualización disponible", updateNow = "Actualizar", whatsNew = "Novedades", downloading = "Descargando…",
     manageList = "Lista que gestionas", catalogServer = "Catálogo del servidor", catalogLocal = "Catálogo local", tapHint = "Toca un producto para desactivarlo en esta lista",
@@ -225,7 +225,7 @@ private val ES = Strings(
 
 private val CA = Strings(
     appTitle = "Haul", placeholder = "Afegir producte...", quickAdd = "Afegir Ràpidament",
-    myList = "La Meva Llista", clearComp = "Netejar", empty = "La teva llista està buida", settings = "Ajustos",
+    myList = "La meva llista", clearComp = "Netejar", empty = "La teva llista està buida", settings = "Ajustos",
     export = "Exportar", import = "Importar", notes = "Notes", saveNote = "Guardar", add = "Afegir",
     cats = mapOf("fruit" to "Fruita", "veg" to "Verdura", "meat" to "Carn/Peix", "dairy" to "Làctics",
         "pantry" to "Rebost/Pa", "cleaning" to "Higiene/Neteja", "home" to "Llar", "snacks" to "Snacks/Dolços",
@@ -233,7 +233,7 @@ private val CA = Strings(
         "other" to "General/Altres"),
     resetBtn = "Restaurar de Fàbrica", completed = "Completats", progress = "Progrés", cancel = "Cancel·lar",
     sync = "Sincronització", createList = "Crear Llista", join = "Unir-se", disconnect = "Desconnectar",
-    modePlan = "Planificador", modeShop = "Comprar", manageCatalog = "Gestió del Catàleg",
+    modePlan = "Planificar", modeShop = "Comprar", manageCatalog = "Gestió del Catàleg",
     tabAccount = "Compte", tabCatalog = "Catàleg", tabOther = "Altres", tabAbout = "Sobre",
     updateAvailable = "Actualització disponible", updateNow = "Actualitzar", whatsNew = "Novetats", downloading = "Descarregant…",
     manageList = "Llista que gestiones", catalogServer = "Catàleg del servidor", catalogLocal = "Catàleg local", tapHint = "Toca un producte per desactivar-lo en aquesta llista",

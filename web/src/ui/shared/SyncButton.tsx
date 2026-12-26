@@ -10,8 +10,9 @@ export default function SyncButton({ compact = false }: { compact?: boolean }) {
     const a = actions(useShopStore(s => s.lang));
     const Icon = status === 'offline' ? CloudOff : status === 'error' ? TriangleAlert :
         pending || status === 'retrying' || status === 'connecting' ? RefreshCw : status === 'live' ? CloudCheck : Share2;
+    const description = [a.syncTitle, label, ...(pending ? [a.pending.replace('{n}', String(pending))] : [])].join(' · ');
     return <button type="button" className={`haul-sync-btn ${compact ? 'is-compact' : ''}`} data-status={status}
-        aria-label={`${a.syncTitle} · ${label}${pending ? ' · ' + pending : ''}`} title={a.syncTitle} onClick={open}>
+        aria-label={description} title={a.syncTitle} onClick={open}>
         <Icon size={17} aria-hidden="true" /><span>{label}</span>{pending > 0 && <b>{pending}</b>}
     </button>;
 }

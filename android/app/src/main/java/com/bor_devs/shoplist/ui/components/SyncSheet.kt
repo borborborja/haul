@@ -16,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -41,6 +42,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
+
+@Composable
+internal fun compactShoppingControls(): Boolean {
+    val screen = LocalConfiguration.current
+    return screen.screenWidthDp < 360 || screen.fontScale > 1.15f
+}
 
 private data class SyncDisplay(val label: String, val state: Transport, val pending: Int)
 
@@ -77,9 +84,14 @@ private fun syncDisplay(vm: MainViewModel): SyncDisplay {
 }
 
 @Composable
-fun SyncButton(vm: MainViewModel) {
-    val a = actions(LocalAppLang.current)
+fun SyncButton(vm: MainViewModel, compact: Boolean = false) {
     val (label, state, pending) = syncDisplay(vm)
+    SyncStatusButton(label, state, pending, compact, vm::showSync)
+}
+
+@Composable
+internal fun SyncStatusButton(label: String, state: Transport, pending: Int, compact: Boolean = false, onClick: () -> Unit) {
+    val a = actions(LocalAppLang.current)
     val icon = when {
         state == Transport.ERROR -> Icons.Default.ErrorOutline
         state == Transport.OFFLINE -> Icons.Default.CloudOff
@@ -88,15 +100,33 @@ fun SyncButton(vm: MainViewModel) {
         else -> Icons.Default.Share
     }
     val colors = MaterialTheme.colorScheme
-    val count = if (pending == 0) "" else " · $pending"
-    Surface(onClick = vm::showSync, shape = RoundedCornerShape(14.dp),
-        color = if (state == Transport.ERROR) colors.errorContainer else colors.primary.copy(alpha = .14f),
+    val description = buildList {
+        add(a.syncTitle)
+        add(label)
+        if (pending > 0) add(a.pending.replace("{n}", pending.toString()))
+    }.joinToString(" · ")
+    val background = when (state) {
+        Transport.ERROR -> colors.errorContainer
+        Transport.OFFLINE, Transport.RETRYING, Transport.POLLING -> colors.tertiary.copy(alpha = .20f)
+        else -> colors.primary.copy(alpha = .14f)
+    }
+    Surface(
+        onClick = onClick, shape = RoundedCornerShape(14.dp), color = background,
         contentColor = if (state == Transport.ERROR) colors.onErrorContainer else colors.onSurface,
-        modifier = Modifier.widthIn(max = 146.dp).heightIn(min = 46.dp)) {
-        Row(Modifier.padding(horizontal = 10.dp).clearAndSetSemantics { contentDescription = a.syncTitle + " · " + label + count },
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        modifier = Modifier.widthIn(min = 48.dp, max = if (pending > 0) 162.dp else 146.dp).heightIn(min = 48.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                .clearAndSetSemantics { contentDescription = description },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+        ) {
             Icon(icon, null, Modifier.size(18.dp))
-            Text(label + count, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            if (!compact) Text(label, Modifier.weight(1f, fill = false), maxLines = 2,
+                overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            if (pending > 0) Surface(shape = RoundedCornerShape(8.dp), color = colors.surface) {
+                Text(pending.toString(), Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+                    maxLines = 1, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+            }
         }
     }
 }
@@ -200,10 +230,15 @@ fun SyncSheet(vm: MainViewModel, initial: String, onSettings: () -> Unit, onDism
                     }
                 }
                 Text(a.shareHelp, style = MaterialTheme.typography.bodySmall)
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton(onClick = { copy(link) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) {
+                val compact = compactShoppingControls()
+                val copyLink: @Composable (Modifier) -> Unit = { modifier ->
+                    OutlinedButton(onClick = { copy(link) }, modifier = modifier, contentPadding = PaddingValues(8.dp)) {
                         Text(if (copied == link) a.copied else t.copyLink)
                     }
+                }
+                if (compact) copyLink(Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!compact) copyLink(Modifier.weight(1f))
                     FilledTonalButton(onClick = { shareText(context, settings.listName ?: t.myList, link) },
                         modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text(a.share) }
                     IconButton(onClick = { qr = !qr }) { Icon(Icons.Default.QrCode, a.scan) }

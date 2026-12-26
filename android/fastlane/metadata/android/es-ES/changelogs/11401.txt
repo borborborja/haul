@@ -1,0 +1,3 @@
+El indicador de actualización se oculta al terminar la sincronización, incluso si la respuesta es inmediata.
+Los cambios pendientes tienen un contador propio que sigue visible con textos largos.
+Las listas locales ya no inician una actualización al deslizar hacia abajo.

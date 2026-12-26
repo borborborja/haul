@@ -1,0 +1,3 @@
+L’indicador d’actualització desapareix quan acaba la sincronització, fins i tot si la resposta és immediata.
+Els canvis pendents tenen un comptador propi que es manté visible amb textos llargs.
+Les llistes locals ja no inicien una actualització en estirar-les.

@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SortByAlpha
+import androidx.compose.material.icons.outlined.ShoppingCart
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,6 +70,7 @@ import com.bor_devs.shoplist.domain.SortOrder
 import com.bor_devs.shoplist.domain.ViewMode
 import com.bor_devs.shoplist.ui.MainViewModel
 import com.bor_devs.shoplist.ui.components.ProductActions
+import com.bor_devs.shoplist.ui.components.compactShoppingControls
 import com.bor_devs.shoplist.ui.components.QuickAddBar
 import com.bor_devs.shoplist.ui.components.StarterProducts
 import com.bor_devs.shoplist.domain.QuickCatalog
@@ -108,6 +109,8 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
     val listName by vm.listName.collectAsState()
     val lists by vm.lists.collectAsState()
     val activeListId by vm.activeListId.collectAsState()
+    val activeList = lists.firstOrNull { it.id == activeListId }
+    val compactHeader = compactShoppingControls()
     val listCounts by vm.listCounts.collectAsState()
     val invites by vm.invites.collectAsState()
     val refreshing by vm.refreshing.collectAsState()
@@ -161,8 +164,8 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             HaulHeader(
-                title = (lists.firstOrNull { it.id == activeListId }?.emoji ?: "🛒") + " " + (listName ?: t.myList),
-                syncButton = { com.bor_devs.shoplist.ui.components.SyncButton(vm) },
+                title = (activeList?.emoji ?: "🛒") + " " + (listName ?: t.myList),
+                syncButton = { com.bor_devs.shoplist.ui.components.SyncButton(vm, compactHeader) },
                 mode = mode,
                 catalogOpen = catalogOpen,
                 canAdd = canAdd,
@@ -204,8 +207,9 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                 if (shareMode == "shop") p.checkOnly else p.readOnly,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp),
             )
-            PullToRefreshBox(
-                isRefreshing = refreshing,
+            ListRefreshBox(
+                enabled = settings.serverUrl.isNotBlank() && (guest || activeList?.recordId != null || activeList?.autoSync == true),
+                refreshing = refreshing,
                 onRefresh = { vm.refresh() },
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -240,7 +244,15 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(labels.remaining + " · " + (total - checkedCount), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        val count = (total - checkedCount).toString()
+                        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                            if (compactHeader) {
+                                Icon(Icons.Outlined.ShoppingCart, labels.remaining, Modifier.size(18.dp))
+                                Spacer(Modifier.width(5.dp))
+                            }
+                            Text(if (compactHeader) count else labels.remaining + " · " + count,
+                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val viewOptions = buildList {
                                 add(SegmentOption(ViewMode.LIST, Icons.AutoMirrored.Filled.ViewList, labels.listView))
@@ -468,19 +480,10 @@ private fun CompletedSectionHeader(
     autoClearEnabled: Boolean, onToggleAutoClear: () -> Unit, autoClearTimeLeft: Int?,
     onScheduleAutoClear: () -> Unit, onCancelAutoClear: () -> Unit, t: Strings,
 ) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onToggleExpand() }) {
-                Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(4.dp))
-                Text(title, style = MaterialTheme.typography.titleSmall)
-            }
-            if (canManage) TextButton(onClick = onClear) {
-                Icon(Icons.Filled.DeleteSweep, contentDescription = null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(4.dp)); Text(clearLabel)
-            }
-        }
+    Column(Modifier.fillMaxWidth()) {
+        SectionHeader(title, clearLabel, onClear, canManage, expanded, onToggleExpand)
         if (canManage) Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onToggleAutoClear() }.padding(vertical = 4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f, fill = false).clickable { onToggleAutoClear() }.padding(vertical = 4.dp)) {
                 Checkbox(checked = autoClearEnabled, onCheckedChange = { onToggleAutoClear() })
                 Text(t.autoCleanup, style = MaterialTheme.typography.bodySmall)
             }
@@ -501,7 +504,7 @@ private fun CompletedSectionHeader(
 @Composable
 private fun SectionHeader(title: String, actionLabel: String, onAction: () -> Unit, canManage: Boolean = true, expanded: Boolean, onToggleExpand: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable { onToggleExpand() }) {
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f).clickable { onToggleExpand() }.padding(vertical = 6.dp)) {
             Icon(if (expanded) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, contentDescription = null, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(4.dp))
             Text(title, style = MaterialTheme.typography.titleSmall)
