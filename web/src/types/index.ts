@@ -16,6 +16,19 @@ export interface Categories {
     [key: string]: CategoryItem;
 }
 
+/** Only these changed fields are replayed after an offline edit. */
+export interface ItemPatch {
+    name?: string;
+    category?: string;
+    checked?: boolean;
+    in_list?: boolean;
+    note?: string;
+    quantity?: string;
+    catalog_source_id?: string;
+    catalog_source_kind?: 'custom' | 'global' | '';
+    catalog_source_category?: string;
+}
+
 export interface ShopItem {
     id: string;
     name: string;
@@ -29,9 +42,16 @@ export interface ShopItem {
     updatedAt?: number;
     inList?: boolean;  // true = en lista activa, false/undefined = en "utilizados anteriormente"
     serverUpdated?: number; // ms timestamp of the last server version applied locally
+    pendingPatch?: ItemPatch;
+    externalId?: string;
     dirty?: boolean;        // local edits the server hasn't accepted yet (resync pushes them)
     addedBy?: string;       // name of who added the item
     checkedBy?: string;     // name of who bought (checked) it
+}
+
+export interface PurchaseChange {
+    before?: ShopItem;
+    after: ShopItem;
 }
 
 export interface ProductDraft {

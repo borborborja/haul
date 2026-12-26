@@ -9,6 +9,7 @@ import { useProductFlow } from '../shared/productFlowContext';
 import CatalogManagement from '../shared/CatalogManagement';
 import { useAccountSync } from '../shared/useAccountSync';
 import { useSettingsExtras } from '../shared/useSettingsExtras';
+import SyncButton from '../shared/SyncButton';
 import { ACCENT, ACCENT_INK, DANGER, FONT_DISPLAY, FONT_MONO, alpha } from '../theme';
 import { APP_VERSION } from '../../data/version';
 import { LANGS, detectLang, type Lang } from '../../data/i18n';
@@ -91,13 +92,12 @@ export default function DesktopSettings({ onClose }: { onClose: () => void }) {
                             <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap' }}>
                                 <div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 10 }}>
-                                        <span style={{ width: 9, height: 9, borderRadius: '50%', background: ACCENT, animation: 'pulseDot 1.8s ease-in-out infinite' }} />
-                                        <span style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: '.1em', textTransform: 'uppercase', color: ACCENT }}>{sync.connected ? t.connected : t.sync}</span>
-                                    </div>
+                                        <SyncButton />
+                                </div>
                                     <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 26, color: '#EAF2EC' }}>{listName || t.myList}</div>
                                 </div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                                    {sync.connected ? <>
+                                    {sync.recordId ? <>
                                         <PublicShareButton recordId={sync.recordId} t={t} trigger={(o) => (
                                             <button onClick={o} style={{ ...greenBtn, display: 'flex', alignItems: 'center', gap: 7 }}><Link2 size={15} />{t.publicLink}</button>
                                         )} />

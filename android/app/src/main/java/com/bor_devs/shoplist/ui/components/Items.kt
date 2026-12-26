@@ -33,33 +33,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.bor_devs.shoplist.domain.AppMode
 import com.bor_devs.shoplist.domain.ShopItem
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
 import com.bor_devs.shoplist.ui.i18n.productStrings
 import com.bor_devs.shoplist.ui.theme.categoryColor
-
-// Uniform soft outer glow on every edge (offset 0,0) — not a directional drop
-// shadow — so the card looks like it has an even halo around the whole border.
-private fun Modifier.cardGlow(corner: Dp, color: Color, blur: Dp): Modifier = drawBehind {
-    val r = corner.toPx()
-    val paint = android.graphics.Paint().apply {
-        this.color = android.graphics.Color.TRANSPARENT
-        setShadowLayer(blur.toPx(), 0f, 0f, color.toArgb())
-    }
-    drawIntoCanvas { it.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, r, r, paint) }
-}
-
-private val CardGlow = Color(0x26000000)
 
 @Composable
 fun ItemRow(
@@ -84,8 +66,8 @@ fun ItemRow(
     Surface(
         color = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth().cardGlow(16.dp, CardGlow, 16.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f)),
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -106,7 +88,7 @@ fun ItemRow(
                 Icon(
                     imageVector = if (item.checked) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
                     contentDescription = null,
-                    tint = if (item.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+                    tint = if (item.checked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(if (compact) 22.dp else 26.dp),
                 )
                 Spacer(Modifier.width(8.dp))
@@ -189,10 +171,9 @@ fun GridItemCard(
     Surface(
         color = if (item.checked) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(16.dp),
-        tonalElevation = 1.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .55f)),
         modifier = Modifier
             .fillMaxWidth()
-            .cardGlow(16.dp, CardGlow, 16.dp)
             .clickable(enabled = enabled) { onToggle() },
     ) {
         Column(
@@ -231,7 +212,7 @@ fun GridItemCard(
 
 /** "Bought by X" for a checked item, else "Added by Y"; "" when unknown. */
 private fun attributionText(item: ShopItem, t: com.bor_devs.shoplist.ui.i18n.Strings): String = when {
-    item.checked && item.checkedBy.isNotBlank() -> t.boughtByLabel.replace("{x}", item.checkedBy)
-    item.addedBy.isNotBlank() -> t.addedByLabel.replace("{x}", item.addedBy)
+    item.checked && item.checkedBy.isNotBlank() && item.checkedBy != "Guest" -> t.boughtByLabel.replace("{x}", item.checkedBy)
+    item.addedBy.isNotBlank() && item.addedBy != "Guest" -> t.addedByLabel.replace("{x}", item.addedBy)
     else -> ""
 }

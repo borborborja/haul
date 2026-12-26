@@ -29,7 +29,7 @@ export interface Group {
 
 export const buildGroups = (items: ShopItem[], categories: Categories, lang: Lang): Group[] => {
     const order: string[] = [];
-    const map: Record<string, ShopItem[]> = {};
+    const map: Record<string, ShopItem[]> = Object.create(null);
     items.forEach((it) => {
         if (!map[it.category]) { map[it.category] = []; order.push(it.category); }
         map[it.category].push(it);
@@ -65,8 +65,9 @@ export function useHaulModel() {
     const inListAll = useMemo(() => items.filter((i) => i.inList !== false), [items]);
     const inList = useMemo(() => (planning ? inListAll.filter((i) => !i.checked) : inListAll), [inListAll, planning]);
     const recent = useMemo(() => items.filter((i) => i.inList === false || (planning && i.checked)), [items, planning]);
-    const groups = useMemo(() => buildGroups(inList, categories, lang), [inList, categories, lang]);
     const pending = useMemo(() => inList.filter((i) => !i.checked), [inList]);
+    const inline = useShopStore(s => s.showCompletedInline);
+    const groups = useMemo(() => buildGroups(inline ? inList : pending, categories, lang), [inline, inList, pending, categories, lang]);
     const completed = useMemo(() => (planning ? [] : inListAll.filter((i) => i.checked)), [inListAll, planning]);
 
     const total = inListAll.length;
@@ -87,8 +88,8 @@ export function useHaulModel() {
     );
 
     const currentNames = useMemo(
-        () => new Set(inList.map((i) => normalizeProductName(i.name))),
-        [inList],
+        () => new Set(pending.map((i) => normalizeProductName(i.name))),
+        [pending],
     );
 
     const disabledSet = useMemo(() => new Set(disabledProducts), [disabledProducts]);

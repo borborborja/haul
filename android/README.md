@@ -1,56 +1,35 @@
-# ShoppingList — Native Android
+# Haul for Android and Wear OS
 
-A native **Kotlin + Jetpack Compose (Material 3)** client for the
-[ShoppingList](https://github.com/bor_devs/shoppinglist) PocketBase backend.
-It replaces the Capacitor WebView wrapper with a fully native, offline-first app.
+The Android app works locally and with a [self-hosted Haul server](../backend/DEPLOY.md). The Wear OS companion follows the active list on a paired phone.
 
-## Features
+## Start a list
 
-- **Planning & Shopping modes** — build the list, then shop with a live progress bar.
-- **Views & sorting** — list / compact / grid; group by category or sort alphabetically.
-- **Items** — add (with catalog autocomplete + category auto-detect), check/uncheck,
-  notes, delete, clear completed, move to / restore from *previously used*, auto-clear.
-- **Custom categories & items**, with an emoji picker.
-- **Real-time sync** across devices over PocketBase SSE, with an offline-first local
-  cache (Room) and a retry write-queue — edits made offline reconcile on reconnect.
-- **Sharing** — create / join lists by code, rotate codes, sync history, deep links
-  (`shoppinglist://…?c=CODE` and `https://shoppinglist.bor-devs.app/?c=CODE`), share sheet.
-- **Accounts** — anonymous guest sessions, claim into an account, login, recover lists,
-  optional usernames, presence ("viewing now").
-- **Settings** — server wizard (with *Test* + **local mode**), light/dark/AMOLED/auto
-  themes (Material You), languages (Català / Español / English), notifications,
-  JSON export/import.
+1. On the phone, enter the URL of your Haul server or choose local mode. You can connect later in Settings.
+2. Enter a product and press the keyboard action. Try `2 kg apples # green`. Use the clipboard button to review up to 100 lines before saving. Undo restores the previous quantities and notes.
+3. To shop together, open the cloud button and share the invitation code, link or QR. The other phone must use the same server. Confirm the invitation to open the shared list. Your previous list remains in the list switcher.
+4. Check the cloud button for unsent changes and retry. Room stores pending work through offline restarts. On reconnection, a check-off can merge with someone else’s edit to a note. For edits to the same field, the server accepts the last write.
 
-## Architecture
+## Wear OS
 
-MVVM + a single `ShopRepository`, mirroring the web app's store + sync hooks.
+Install the phone APK on Android 7+ and the Wear OS APK on a paired watch running Wear OS 3+ with Google Play services. Use matching signed builds from the [same release](https://github.com/borborborja/haul/releases/latest). Open Haul on the phone and then the watch.
 
-- **UI**: Jetpack Compose, Material 3, single-activity.
-- **DI**: Hilt.
-- **Local**: Room (items, custom categories) + DataStore (preferences, auth token).
-- **Remote**: a small OkHttp-based PocketBase client with a runtime-reconfigurable
-  base URL, plus an SSE realtime client.
-- **Sync**: `WriteQueue` (per-record coalescing + retry/backoff) and `SyncMeta`
-  (stale-echo suppression), ported 1:1 from the web app.
+The watch shows quantities, short notes and shopping progress. Tap a product to mark it bought and tap it again in the bought section to return it. The watch waits for the phone to confirm. If disconnected, it displays the last list available and offers a retry. The phone can still record changes while the server is offline.
 
-## Server
+## Development
 
-On first launch a wizard asks for your PocketBase server URL (default
-`https://shoppinglist.bor-devs.app`) with a **Test** button, or you can skip it and use
-the app **locally** (on-device only). The server is changeable anytime in Settings.
-
-## Build
-
-Requires JDK 17 and the Android SDK (compileSdk 35).
+Use JDK 17, Android SDK 35 and the Gradle wrapper in this directory.
 
 ```bash
-./gradlew :app:assembleDebug      # build debug APK
-./gradlew :app:testDebugUnitTest  # run unit tests
+./gradlew :app:assembleDebug :wear:assembleDebug
+./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest
+./gradlew :app:lintDebug :wear:lintDebug
+# With a disposable Android phone emulator running
+./gradlew :app:connectedDebugAndroidTest
 ```
 
-The debug build uses the `.debug` application-id suffix so it can be installed
-alongside the existing Capacitor build. Release signing reads
-`app/keystore.properties` (untracked).
+The two modules share the application ID `com.bor_devs.shoplist`, a signing certificate and the Data Layer protocol in `shared/src/main/kotlin`. Release signing reads the untracked `app/keystore.properties`. Use separate test devices for debug builds unless they are signed with your release key.
+
+The phone uses Jetpack Compose, Hilt, Room and DataStore. `ShopRepository` coordinates a per-list write queue, PocketBase SSE subscriptions, incremental reads and the full-read fallback for older servers. The watch receives a snapshot of the active list and sends an item ID, list ID and desired state.
 
 ## License
 

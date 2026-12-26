@@ -20,6 +20,13 @@ interface ItemDao {
     @Query("SELECT * FROM items WHERE id = :id")
     suspend fun getById(id: String): ItemEntity?
 
+    // An editor or undo button can outlive the optimistic local id.
+    @Query("SELECT * FROM items WHERE id = :id OR (externalId = :id AND :id LIKE 'local_%') LIMIT 1")
+    suspend fun getByHandle(id: String): ItemEntity?
+
+    @Query("SELECT id FROM items")
+    suspend fun ids(): List<String>
+
     @Upsert
     suspend fun upsert(item: ItemEntity)
 
@@ -45,7 +52,13 @@ interface ItemDao {
     /** Read and merge under one transaction so UI edits cannot be overwritten. */
     @Transaction
     suspend fun mergeAll(listId: String, transform: (List<ItemEntity>, Set<String>) -> List<ItemEntity>) {
-        replaceAll(transform(getAll(), pendingDeleteIds(listId).toSet()))
+        val current = getAll()
+        val byId = current.associateBy { it.id }
+        val next = transform(current, pendingDeleteIds(listId).toSet())
+        val removed = byId.keys - next.map { it.id }.toSet()
+        val changed = next.filter { byId[it.id] != it }
+        removed.chunked(500).forEach { deleteByIds(it) }
+        if (changed.isNotEmpty()) upsertAll(changed)
     }
 
     @Query("SELECT id FROM pending_item_deletes WHERE listId = :listId")
@@ -135,6 +148,9 @@ interface DisabledDao {
 
 @Dao
 interface PendingItemDeleteDao {
+    @Query("SELECT count(*) FROM pending_item_deletes WHERE listId = :listId")
+    fun observeCount(listId: String): Flow<Int>
+
     @Query("SELECT * FROM pending_item_deletes WHERE listId = :listId")
     suspend fun forList(listId: String): List<PendingItemDeleteEntity>
 

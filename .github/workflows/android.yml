@@ -67,7 +67,7 @@ jobs:
           fi
 
       - name: Unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon
+        run: ./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest --no-daemon
 
       - name: Build signed release APKs (phone + watch)
         if: steps.signing.outputs.signed == 'true'
@@ -91,11 +91,18 @@ jobs:
           cp "$APK" "$OUT"
           echo "path=android/$OUT" >> "$GITHUB_OUTPUT"
           WEAR=$(find wear/build/outputs/apk/release -name "*.apk" ! -name "*unsigned*" | head -1)
-          if [ -n "$WEAR" ]; then
-            WOUT="Haul-wear-${GITHUB_REF_NAME:-manual}.apk"
-            cp "$WEAR" "$WOUT"
-            echo "wearpath=android/$WOUT" >> "$GITHUB_OUTPUT"
-          fi
+          if [ -z "$WEAR" ]; then echo "No signed Wear OS APK found" >&2; exit 1; fi
+          WOUT="Haul-wear-${GITHUB_REF_NAME:-manual}.apk"
+          cp "$WEAR" "$WOUT"
+          echo "wearpath=android/$WOUT" >> "$GITHUB_OUTPUT"
+
+          # The Wear Data Layer requires matching application signatures.
+          set -o pipefail
+          for file in "$OUT" "$WOUT"; do
+            "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs "$file" \
+              | grep '^Signer #1 certificate SHA-256 digest:' > "$file.cert"
+          done
+          cmp "$OUT.cert" "$WOUT.cert"
 
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/') && steps.signing.outputs.signed == 'true'
@@ -105,7 +112,7 @@ jobs:
             ${{ steps.apk.outputs.path }}
             ${{ steps.apk.outputs.wearpath }}
           generate_release_notes: true
-          fail_on_unmatched_files: false
+          fail_on_unmatched_files: true
 
       - name: Upload APK artifacts
         if: ${{ !startsWith(github.ref, 'refs/tags/') && steps.signing.outputs.signed == 'true' }}

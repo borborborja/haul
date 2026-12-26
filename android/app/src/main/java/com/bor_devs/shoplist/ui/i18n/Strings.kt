@@ -171,7 +171,7 @@ data class Strings(
 }
 
 private val ES = Strings(
-    appTitle = "ShoppingList", placeholder = "Añadir producto...", quickAdd = "Añadir Rápidamente",
+    appTitle = "Haul", placeholder = "Añadir producto...", quickAdd = "Añadir Rápidamente",
     myList = "Mi Lista", clearComp = "Limpiar", empty = "Tu lista está vacía", settings = "Ajustes",
     export = "Exportar", import = "Importar", notes = "Notas", saveNote = "Guardar", add = "Añadir",
     cats = mapOf("fruit" to "Fruta", "veg" to "Verdura", "meat" to "Carne/Pescado", "dairy" to "Lácteos",
@@ -195,13 +195,13 @@ private val ES = Strings(
     inlineComp = "Completados en su sitio", viewOptions = "Opciones de vista", alerts = "Avisos", theme = "Tema",
     themeLight = "Claro", themeDark = "Oscuro", themeAmoled = "AMOLED", themeAuto = "Automático",
     aboutDev = "Hecha por bor_devs", aboutProject = "Proyecto en GitHub", support = "Apoyar proyecto",
-    enterListName = "Nombre de la lista:", shareTitle = "¡Únete a mi lista de la compra en ShoppingList!",
+    enterListName = "Nombre de la lista:", shareTitle = "¡Únete a mi lista de la compra en Haul!",
     shareBody = "Haz clic aquí para unirte: ", previouslyUsed = "Utilizados anteriormente", autoClear = "Autolimpiar",
     autoClearIn = "Limpiar en", autoCleanup = "Autolimpieza",
     language = "Idioma", server = "Servidor", serverUrl = "URL del servidor",
     serverUrlHint = "https://shoppinglist.bor-devs.app", testConnection = "Probar conexión",
     connectionOk = "Conectado correctamente", connectionFail = "No se pudo conectar", useLocal = "Usar sin servidor (local)",
-    wizardTitle = "Configura tu servidor", wizardSubtitle = "Introduce la dirección de tu servidor ShoppingList, o usa la app en modo local.",
+    wizardTitle = "Configura tu servidor", wizardSubtitle = "Introduce la dirección de tu servidor Haul, o usa la app en modo local.",
     continueBtn = "Continuar", save = "Guardar", shareCode = "Compartir código", copyCode = "Copiar código",
     copied = "Copiado", rotateCode = "Renovar código", recoverLists = "Recuperar mis listas",
     keepLocal = "Mantener lista local", discardLocal = "Descartar lista local", claimAccount = "Crear cuenta",
@@ -224,7 +224,7 @@ private val ES = Strings(
 )
 
 private val CA = Strings(
-    appTitle = "ShoppingList", placeholder = "Afegir producte...", quickAdd = "Afegir Ràpidament",
+    appTitle = "Haul", placeholder = "Afegir producte...", quickAdd = "Afegir Ràpidament",
     myList = "La Meva Llista", clearComp = "Netejar", empty = "La teva llista està buida", settings = "Ajustos",
     export = "Exportar", import = "Importar", notes = "Notes", saveNote = "Guardar", add = "Afegir",
     cats = mapOf("fruit" to "Fruita", "veg" to "Verdura", "meat" to "Carn/Peix", "dairy" to "Làctics",
@@ -248,13 +248,13 @@ private val CA = Strings(
     inlineComp = "Completats al seu lloc", viewOptions = "Opcions de vista", alerts = "Avisos", theme = "Tema",
     themeLight = "Clar", themeDark = "Fosc", themeAmoled = "AMOLED", themeAuto = "Automàtic",
     aboutDev = "Feta per bor_devs", aboutProject = "Projecte a GitHub", support = "Donar suport",
-    enterListName = "Nom de la llista:", shareTitle = "Uneix-te a la meva llista de la compra a ShoppingList!",
+    enterListName = "Nom de la llista:", shareTitle = "Uneix-te a la meva llista de la compra a Haul!",
     shareBody = "Fes clic aquí per unir-te: ", previouslyUsed = "Utilitzats anteriorment", autoClear = "Autonetejar",
     autoClearIn = "Netejar en", autoCleanup = "Autoneteja",
     language = "Idioma", server = "Servidor", serverUrl = "URL del servidor",
     serverUrlHint = "https://shoppinglist.bor-devs.app", testConnection = "Provar connexió",
     connectionOk = "Connectat correctament", connectionFail = "No s'ha pogut connectar", useLocal = "Usar sense servidor (local)",
-    wizardTitle = "Configura el teu servidor", wizardSubtitle = "Introdueix l'adreça del teu servidor ShoppingList, o usa l'app en mode local.",
+    wizardTitle = "Configura el teu servidor", wizardSubtitle = "Introdueix l'adreça del teu servidor Haul, o usa l'app en mode local.",
     continueBtn = "Continuar", save = "Guardar", shareCode = "Compartir codi", copyCode = "Copiar codi",
     copied = "Copiat", rotateCode = "Renovar codi", recoverLists = "Recuperar les meves llistes",
     keepLocal = "Mantenir llista local", discardLocal = "Descartar llista local", claimAccount = "Crear compte",
@@ -277,7 +277,7 @@ private val CA = Strings(
 )
 
 private val EN = Strings(
-    appTitle = "ShoppingList", placeholder = "Add product...", quickAdd = "Quick Add",
+    appTitle = "Haul", placeholder = "Add product...", quickAdd = "Quick Add",
     myList = "My List", clearComp = "Clear", empty = "Your list is empty", settings = "Settings",
     export = "Export", import = "Import", notes = "Notes", saveNote = "Save", add = "Add",
     cats = mapOf("fruit" to "Fruit", "veg" to "Veg", "meat" to "Meat/Fish", "dairy" to "Dairy",
@@ -298,13 +298,13 @@ private val EN = Strings(
     inlineComp = "Stay in place", viewOptions = "View options", alerts = "Alerts", theme = "Theme",
     themeLight = "Light", themeDark = "Dark", themeAmoled = "AMOLED", themeAuto = "Auto",
     aboutDev = "Made by bor_devs", aboutProject = "GitHub Project", support = "Support project",
-    enterListName = "List name:", shareTitle = "Join my shopping list on ShoppingList!",
+    enterListName = "List name:", shareTitle = "Join my shopping list on Haul!",
     shareBody = "Click here to join: ", previouslyUsed = "Previously used", autoClear = "Auto-clear",
     autoClearIn = "Clear in", autoCleanup = "Auto-cleanup",
     language = "Language", server = "Server", serverUrl = "Server URL",
     serverUrlHint = "https://shoppinglist.bor-devs.app", testConnection = "Test connection",
     connectionOk = "Connected successfully", connectionFail = "Could not connect", useLocal = "Use without a server (local)",
-    wizardTitle = "Set up your server", wizardSubtitle = "Enter your ShoppingList server address, or use the app in local mode.",
+    wizardTitle = "Set up your server", wizardSubtitle = "Enter your Haul server address, or use the app in local mode.",
     continueBtn = "Continue", save = "Save", shareCode = "Share code", copyCode = "Copy code",
     copied = "Copied", rotateCode = "Rotate code", recoverLists = "Recover my lists",
     keepLocal = "Keep local list", discardLocal = "Discard local list", claimAccount = "Create account",

@@ -23,8 +23,15 @@ private val MintInk = Color(0xFF06231A)         // text/icon on accent
 private val Amber = Color(0xFFF5B700)           // auto-clean accent
 
 private val LightColors = lightColorScheme(
-    primary = BrandGreen,
+    primary = Color(0xFF007551),
     onPrimary = Color.White,
+    primaryContainer = Color(0xFFDDF6EB),
+    onPrimaryContainer = Color(0xFF075638),
+    secondaryContainer = Color(0xFFE0F4EB),
+    onSecondaryContainer = Color(0xFF124735),
+    surfaceContainerLow = Color(0xFFFBFCFA),
+    surfaceContainerHigh = Color(0xFFF4F7F4),
+    surfaceContainerHighest = Color(0xFFEDF2EF),
     secondary = Color(0xFF3B82F6),
     tertiary = Amber,
     background = Color(0xFFF6F7F3),
@@ -32,13 +39,20 @@ private val LightColors = lightColorScheme(
     surface = Color.White,
     onSurface = Color(0xFF0E1B16),
     surfaceVariant = Color(0xFFEEF1ED),
-    onSurfaceVariant = Color(0xFF6B7A72),
+    onSurfaceVariant = Color(0xFF53665B),
     outline = Color(0xFFD8DED7),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = BrandGreen,
+    primary = Color(0xFF63E4B0),
     onPrimary = MintInk,
+    primaryContainer = Color(0xFF153C30),
+    onPrimaryContainer = Color(0xFFEAF2EC),
+    secondaryContainer = Color(0xFF143D30),
+    onSecondaryContainer = Color(0xFFB7F6DF),
+    surfaceContainerLow = Color(0xFF13261F),
+    surfaceContainerHigh = Color(0xFF142D24),
+    surfaceContainerHighest = Color(0xFF17362B),
     secondary = Color(0xFF60A5FA),
     tertiary = Amber,
     background = Color(0xFF0A1512),
@@ -46,7 +60,7 @@ private val DarkColors = darkColorScheme(
     surface = Color(0xFF13261F),
     onSurface = Color(0xFFEAF2EC),
     surfaceVariant = Color(0xFF0E1D17),
-    onSurfaceVariant = Color(0xFF7E938A),
+    onSurfaceVariant = Color(0xFFA8BDB3),
     outline = Color(0x14FFFFFF),
 )
 
@@ -84,7 +98,7 @@ fun ShoppingListTheme(
 
 // Soft app background gradient: very light mint → off-white cream (light),
 // subtle dark green (dark).
-private val LightBg = listOf(Color(0xFFD3EFE3), Color(0xFFF2F7F4))
+private val LightBg = listOf(Color(0xFFF7FBF8), Color(0xFFFBFCFA))
 private val DarkBg = listOf(Color(0xFF0C1B15), Color(0xFF0A1512))
 
 /** Brand background brush for the app shell (theme-aware). */

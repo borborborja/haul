@@ -3,6 +3,7 @@ package com.bor_devs.shoplist.data.repo
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.net.Network
 import android.util.Log
 import androidx.room.withTransaction
 import com.bor_devs.shoplist.data.local.AppDatabase
@@ -31,12 +32,22 @@ import com.bor_devs.shoplist.data.sync.WriteKind
 import com.bor_devs.shoplist.data.sync.WriteOp
 import com.bor_devs.shoplist.data.sync.WriteQueue
 import com.bor_devs.shoplist.data.sync.canSyncQuantity
-import com.bor_devs.shoplist.data.sync.matches
+import com.bor_devs.shoplist.data.sync.acknowledge
+import com.bor_devs.shoplist.data.sync.edit
+import com.bor_devs.shoplist.data.sync.mergeItemRecord
+import com.bor_devs.shoplist.data.sync.pendingPatch
+import com.bor_devs.shoplist.data.sync.stableItemId
+import com.bor_devs.shoplist.data.remote.ListCatalog
+import com.bor_devs.shoplist.data.remote.ListRecord
+import com.bor_devs.shoplist.data.remote.PbException
+import com.bor_devs.shoplist.domain.Transport
 import com.bor_devs.shoplist.data.sync.reconcileCreatedItem
 import com.bor_devs.shoplist.data.sync.reconcileItemSnapshot
 import com.bor_devs.shoplist.di.AppScope
 import com.bor_devs.shoplist.domain.CommandStatus
 import com.bor_devs.shoplist.domain.ProductCommandResult
+import com.bor_devs.shoplist.domain.QuickDraft
+import com.bor_devs.shoplist.domain.PurchaseChange
 import com.bor_devs.shoplist.domain.CategoryCommandResult
 import com.bor_devs.shoplist.domain.validateProduct
 import com.bor_devs.shoplist.domain.normalizeProductName
@@ -54,6 +65,15 @@ import com.bor_devs.shoplist.ui.widget.WidgetUpdater
 import com.bor_devs.shoplist.util.NotificationHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -189,7 +209,17 @@ class ShopRepository @Inject constructor(
     private var realtimeJob: Job? = null
     private var presenceJob: Job? = null
     private var guestJob: Job? = null
-    private var memberPollJob: Job? = null
+    private var writeJob: Job? = null
+    private var retryWriteJob: Job? = null
+    private var promoteJob: Job? = null
+    private val foreground = MutableStateFlow(false)
+    private var lastMetaUpdate = 0L
+    private val batchIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val pullDeletes = mutableSetOf<String>()
+    private var reading = false
+    @Volatile private var requests = Channel<Unit>(Channel.CONFLATED)
+    @Volatile private var confirmedToken: String? = null
+    val pendingDeletes = MutableStateFlow(0)
     private var connectJob: Job? = null
     @Volatile private var activeConnection: Any = Any()
     private var sessionUserId: String? = null
@@ -208,12 +238,12 @@ class ShopRepository @Inject constructor(
         onGaveUp = { op, error -> onWriteGaveUp(op, error) },
         shouldRetry = { error, _ ->
             val status = (error as? com.bor_devs.shoplist.data.remote.PbException)?.status ?: 0
-            status == 0 || status >= 500
+            status == 0 || status == 408 || status == 429 || status >= 500
         },
     )
 
     private suspend fun executeWrite(op: WriteOp): Any? {
-        val current = if (op.kind == WriteKind.UPDATE) itemDao.getById(op.recordId) else null
+        val current = if (op.kind == WriteKind.UPDATE) itemDao.getById(op.recordId) ?: return null else null
         if (current != null && !canSyncQuantity(current.quantity, quantitySupported.value)) throw com.bor_devs.shoplist.data.remote.PbException(400, "QUANTITY_UNSUPPORTED")
         syncMeta.beginWrite(op.recordId)
         try {
@@ -233,27 +263,25 @@ class ShopRepository @Inject constructor(
         }
     }
 
-    private fun onWriteApplied(op: WriteOp, result: Any?) {
-        if (op.kind == WriteKind.DELETE) {
-            scope.launch { pendingDeleteDao.deleteById(op.recordId) }
-            return
-        }
-        if (op.kind != WriteKind.UPDATE || result !is ItemRecord) return
-        scope.launch {
-            itemDao.updateById(result.id) {
-                it.copy(serverUpdated = SyncMeta.parsePbDate(result.updated), dirty = !it.matches(result))
+    private suspend fun onWriteApplied(op: WriteOp, result: Any?) {
+        listLock.withLock {
+            if (op.kind == WriteKind.DELETE) {
+                pendingDeleteDao.deleteById(op.recordId)
+            } else if (result is ItemRecord && result.list == _sync.value.recordId && !_isGuest.value) {
+                itemDao.updateById(result.id) { it.acknowledge(op.body.orEmpty(), result, now()) }
             }
         }
     }
 
     private fun onWriteGaveUp(op: WriteOp, error: Throwable) {
-        val status = (error as? com.bor_devs.shoplist.data.remote.PbException)?.status ?: 0
+        val connection = activeConnection
         scope.launch {
-            if (status == 404) {
-                itemDao.deleteById(op.recordId)
-            } else if (op.kind == WriteKind.UPDATE) {
-                Log.w(TAG, "Item write gave up, marking dirty: ${op.recordId}")
-                markDirty(op.recordId)
+            listLock.withLock {
+                if (activeConnection !== connection) return@withLock
+                // A failed request never rolls back the durable local edit.
+                // A fresh read will distinguish an actual deletion from lost access.
+                showSyncFailure(error)
+                if ((error as? PbException)?.status == 404) requests.trySend(Unit)
             }
         }
     }
@@ -289,43 +317,103 @@ class ShopRepository @Inject constructor(
             prefs.setActiveListId("default")
         }
 
-        // Mirror the active list to the Wear OS companion on every change.
+        // One Data Layer update per burst, including list switches.
         scope.launch {
-            combine(items, _listName) { its, name -> name to its }
-                .collect { (name, its) -> wearBridge.pushSnapshot(name, its) }
+            combine(items, _listName, activeListId, _isGuest, _shareMode) { _, _, _, _, _ -> Unit }
+                .collectLatest {
+                    delay(100)
+                    publishWearSnapshot(force = false)
+                }
         }
 
         listLock.withLock { ensureLegacyCatalogMutationsLocked(); restorePendingCatalogLocked() }
         scope.launch {
-            while (true) {
-                delay(15_000)
-                flushCatalogMutations()
+            sync.map { it.recordId }.distinctUntilChanged().collectLatest { id ->
+                pendingDeletes.value = 0
+                if (id != null) pendingDeleteDao.observeCount(id).collect { pendingDeletes.value = it }
             }
         }
-        if (!pb.hasServer) return // local mode
-        ensureGuestSession()
-        loadCatalog()
-        reconcileAccountLists() // pull lists shared with this account (e.g. invited as admin)
-        refreshInvites() // pending admin invitations awaiting accept/decline
-        if (pb.baseUrl != s.serverUrl.trim().trimEnd('/')) return
-        listLock.withLock {
-        if (activeConnection !== restoring || prefs.snapshot().activeListId != s.activeListId) return
-        val active = s.lists.firstOrNull { it.id == s.activeListId }
-        val guestToken = if (active != null && active.role == "guest") active.code else null
-        when {
-            guestToken != null -> connectAsGuest(guestToken, active?.recordId)
-            s.syncRecordId != null -> connectToList(s.syncRecordId)
-            s.syncCode != null -> runCatching { connectToList(pb.joinList(s.syncCode).id) }
-            else -> syncActiveListToServer() // server present but list still local → auto-sync
+        observeConnectivity()
+        scope.launch {
+            while (true) {
+                delay(15_000)
+                if (foreground.value && catalogPendingCount.value > 0) flushCatalogMutations()
+            }
         }
+        if (!pb.hasServer) return
+        if (isNetworkAvailable()) {
+            // The first list read needs the session, not the global catalog.
+            scope.launch { loadCatalog() }
+            scope.launch {
+                if (ensureGuestSession() && prefs.snapshot().auth.isLoggedIn) {
+                    reconcileAccountLists()
+                    refreshInvites()
+                }
+            }
+        }
+        listLock.withLock {
+            if (pb.baseUrl != s.serverUrl.trim().trimEnd('/') || activeConnection !== restoring ||
+                prefs.snapshot().activeListId != s.activeListId) return
+            val active = s.lists.firstOrNull { it.id == s.activeListId }
+            when {
+                active?.role == "guest" && active.code != null -> connectAsGuest(active.code, active.recordId)
+                s.syncRecordId != null -> connectToList(s.syncRecordId)
+                else -> syncActiveListToServer()
+            }
         }
       }
+    }
+
+    fun setForeground(visible: Boolean) {
+        val resumed = visible && !foreground.value
+        foreground.value = visible
+        if (!resumed || !initialized || !pb.hasServer) return
+        val current = _sync.value
+        if (current.connected) {
+            requests.trySend(Unit)
+        } else if (current.transport in setOf(Transport.OFFLINE, Transport.RETRYING)) refresh()
+        if (settingsCache?.auth?.isLoggedIn == true && now() - lastMembershipRead > 60_000L) scope.launch {
+            reconcileAccountLists()
+            refreshInvites()
+        }
+    }
+
+    @Volatile private var lastMembershipRead = 0L
+
+    private fun observeConnectivity() {
+        val manager = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            private var active = manager.activeNetwork
+            override fun onLost(network: Network) {
+                if (active != network) return
+                active = null
+                if (!pb.hasServer) return
+                if (_sync.value.connected) _sync.update { it.copy(transport = Transport.OFFLINE) }
+                realtime.networkChanged(false)
+            }
+            override fun onAvailable(network: Network) {
+                if (active == network) return
+                active = network
+                if (!pb.hasServer) return
+                realtime.networkChanged(true)
+                scope.launch {
+                    if (serverCatalog.value.isEmpty() || catalogSyncError.value == "QUANTITY_UNSUPPORTED") launch { loadCatalog() }
+                    if (_sync.value.connected) {
+                        itemQueue.flush()
+                        requests.trySend(Unit)
+                    } else if (!_isGuest.value) listLock.withLock { syncActiveListToServer() }
+                }
+            }
+        }
+        // One callback for the application-scoped repository (also used by widgets).
+        runCatching { manager.registerDefaultNetworkCallback(callback) }
     }
 
     suspend fun ensureGuestSession(): Boolean {
       return authLock.withLock {
         if (!pb.hasServer) return false
         if (!pb.token.isNullOrBlank()) {
+            if (confirmedToken == pb.token) return true
             try {
                 val refreshed = pb.authRefresh("users")
                 pb.setToken(refreshed.token); sessionUserId = refreshed.record.id
@@ -348,6 +436,7 @@ class ShopRepository @Inject constructor(
     }
 
     private suspend fun persistAuth(auth: com.bor_devs.shoplist.data.remote.AuthResponse) {
+        confirmedToken = auth.token
         prefs.setAuth(
             auth.token, auth.record.id, auth.record.email,
             auth.record.displayName, auth.record.accountType,
@@ -358,96 +447,104 @@ class ShopRepository @Inject constructor(
         _avatarColor.value = auth.record.avatarColor.ifBlank { null }
     }
 
-    suspend fun loadCatalog() {
+    /** Independent reads don't block the active list or each other. */
+    suspend fun loadCatalog() = coroutineScope {
         val origin = pb.baseUrl
-        val capability = runCatching { pb.capabilities().supportsQuantity }.getOrNull()
-        if (pb.baseUrl != origin) return
-        quantitySupported.value = capability ?: prefs.snapshot().quantityCapabilities[origin] ?: false
-        if (capability != null) prefs.setQuantityCapability(origin, capability)
-        runCatching {
-            val cats = pb.getCatalogCategories()
-            val products = pb.getCatalogItems()
-            if (pb.baseUrl != origin) return@runCatching
-            if (cats.isEmpty()) return@runCatching
-            val map = LinkedHashMap<String, Category>()
-            cats.forEach { map[it.key] = Category(it.key, it.icon, emptyList(), it.color.ifBlank { null }) }
-            products.forEach { i ->
-                val key = i.expand?.category?.key
-                if (key != null) map[key]?.let { c ->
-                    map[key] = c.copy(items = c.items + LocalizedItem(i.nameEs, i.nameCa.ifBlank { i.nameEs }, i.nameEn.ifBlank { i.nameEs }, i.id, "global", key))
+        if (origin.isBlank()) return@coroutineScope
+        launch {
+            val capability = runCatching { pb.capabilities().supportsQuantity }.getOrNull() ?: return@launch
+            listLock.withLock {
+                if (pb.baseUrl != origin) return@launch
+                prefs.setQuantityCapability(origin, capability)
+                if (_isGuest.value) return@launch
+                val changed = quantitySupported.value != capability
+                quantitySupported.value = capability
+                if (changed || catalogSyncError.value == "QUANTITY_UNSUPPORTED") {
+                    refreshCatalogStatusLocked()
+                    if (capability) launchPendingWrites()
                 }
             }
-            serverCatalog.value = map.values.toList()
-            prefs.setCatalogSnapshot(origin, map.values.toList())
         }
-        runCatching {
-            val cfg = pb.getAppConfig()
-            if (pb.baseUrl != origin) return@runCatching
-            cfg.firstOrNull { it.key == "server_name" }?.value?.let { serverName.value = it.jsonPrimitive.content }
-            cfg.firstOrNull { it.key == "enable_usernames" }?.value?.let { enableUsernames.value = parseBoolConfig(it) }
-            requireAccount.value = cfg.firstOrNull { it.key == "require_account" }?.value?.let { parseBoolConfig(it) } ?: false
-            registrationOpen.value = cfg.firstOrNull { it.key == "registration_open" }?.value?.let { parseBoolConfig(it) } ?: true
+        launch {
+            val (cats, products) = runCatching {
+                coroutineScope {
+                    val categories = async { pb.getCatalogCategories() }
+                    val items = async { pb.getCatalogItems() }
+                    categories.await() to items.await()
+                }
+            }.getOrNull() ?: return@launch
+            if (pb.baseUrl != origin || cats.isEmpty()) return@launch
+            val byCategory = products.groupBy { it.expand?.category?.key }
+            val catalog = cats.map { category ->
+                val items = byCategory[category.key].orEmpty().map { product ->
+                    LocalizedItem(product.nameEs, product.nameCa.ifBlank { product.nameEs },
+                        product.nameEn.ifBlank { product.nameEs }, product.id, "global", category.key)
+                }
+                Category(category.key, category.icon, items, category.color.ifBlank { null })
+            }
+            if (pb.baseUrl != origin) return@launch
+            serverCatalog.value = catalog
+            prefs.setCatalogSnapshot(origin, catalog)
         }
+        launch {
+            runCatching {
+                val cfg = pb.getAppConfig()
+                if (pb.baseUrl != origin) return@runCatching
+                cfg.firstOrNull { it.key == "server_name" }?.value?.let { serverName.value = it.jsonPrimitive.content }
+                cfg.firstOrNull { it.key == "enable_usernames" }?.value?.let { enableUsernames.value = parseBoolConfig(it) }
+                requireAccount.value = cfg.firstOrNull { it.key == "require_account" }?.value?.let { parseBoolConfig(it) } ?: false
+                registrationOpen.value = cfg.firstOrNull { it.key == "registration_open" }?.value?.let { parseBoolConfig(it) } ?: true
+            }
+        }
+        Unit
     }
 
     /** Register a new account directly (the require_account wall). */
-    suspend fun register(email: String, password: String): Boolean = runCatching {
-        val auth = pb.register(email, password)
-        pb.setToken(auth.token); sessionUserId = auth.record.id; persistAuth(auth); true
-    }.getOrDefault(false)
+    suspend fun register(email: String, password: String): Boolean = authLock.withLock {
+        runCatching {
+            val auth = pb.register(email, password)
+            pb.setToken(auth.token)
+            sessionUserId = auth.record.id
+            persistAuth(auth)
+            true
+        }.getOrDefault(false)
+    }
 
     // ---- Item actions (ported from shopStore.ts) ----
 
     fun addItem(name: String, category: String? = null) = scope.launch {
-      listLock.withLock {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return@launch
-        val cat = category ?: DefaultCatalog.guessCategory(trimmed)
-        guestToken()?.let { token ->
-            if (_shareMode.value == "plan") runCatching { pb.publicAdd(token, trimmed, cat, myName()) }
-            return@launch
-        }
-        val all = itemDao.getAll()
-        val existing = all.firstOrNull { it.name.equals(trimmed, ignoreCase = true) }
-        if (existing != null) {
-            if (existing.inList && !existing.checked) return@launch
-            val updated = existing.copy(inList = true, checked = false, category = cat, updatedAt = now(), dirty = !existing.id.startsWith("local_"))
-            itemDao.upsert(updated)
-            pushFieldUpdate(updated, mapOf("in_list" to true, "checked" to false, "category" to cat))
-            notifyWidgets()
-            return@launch
-        }
-        val tempId = "local_" + UUID.randomUUID()
-        val recordId = _sync.value.recordId
-        val createNow = _sync.value.connected && recordId != null
-        if (createNow) syncMeta.pendingCreates.add(tempId)
-        itemDao.upsert(ItemEntity(tempId, trimmed, false, "", cat, true, 0, now(), false))
-        if (createNow && recordId != null) {
-            try {
-                val record = pb.createItem(createBody(recordId, trimmed, cat, false, "", true, tempId))
-                if (_sync.value.recordId == recordId && !_isGuest.value) swapTempId(tempId, record)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.e(TAG, "add failed, keeping local: ${e.message}")
-            } finally {
-                syncMeta.pendingCreates.remove(tempId)
-            }
-        }
-        notifyWidgets()
-      }
+        val text = name.trim()
+        if (text.isNotEmpty()) createProduct(text, category ?: DefaultCatalog.guessCategory(text))
     }
 
-    fun toggleCheck(id: String) = scope.launch {
+    suspend fun publishWearSnapshot(force: Boolean = true) {
+        listLock.withLock {
+            val state = prefs.snapshot()
+            wearBridge.pushSnapshot(state.activeListId, _listName.value, itemDao.getAll().map { it.toDomain() },
+                !_isGuest.value || _shareMode.value in setOf("shop", "plan"), force)
+        }
+    }
+
+    fun toggleCheck(id: String, desired: Boolean? = null, expectedListId: String? = null) = scope.launch {
       listLock.withLock {
+        if (expectedListId != null && prefs.snapshot().activeListId != expectedListId) return@launch
+        val current = itemDao.getByHandle(id) ?: return@launch
+        if (desired != null && (!current.inList || current.checked == desired)) return@launch
         guestToken()?.let { token ->
             if (_shareMode.value != "shop" && _shareMode.value != "plan") return@launch
-            val updated = itemDao.updateById(id) { it.copy(checked = !it.checked, updatedAt = now()) } ?: return@launch
+            val updated = itemDao.updateById(current.id) { it.copy(checked = desired ?: !it.checked, updatedAt = now()) } ?: return@launch
             notifyWidgets()
-            runCatching { pb.publicCheck(token, id, updated.checked, myName()) }
+            try { pb.publicCheck(token, current.id, updated.checked, myName()) }
+            catch (e: Exception) {
+                if (e is CancellationException) throw e
+                itemDao.upsert(current)
+                showSyncFailure(e, retryWrite = false)
+                notifyWidgets()
+            }
             return@launch
         }
-        val updated = itemDao.updateById(id) {
-            it.copy(checked = !it.checked, updatedAt = now(), dirty = !id.startsWith("local_"))
+        val updated = itemDao.updateById(current.id) {
+            it.edit { copy(checked = desired ?: !checked, updatedAt = now()) }
         } ?: return@launch
         pushFieldUpdate(updated, mapOf("checked" to updated.checked))
         notifyWidgets()
@@ -466,18 +563,24 @@ class ShopRepository @Inject constructor(
             return
         }
         val recordId = _sync.value.recordId
-        if (!id.startsWith("local_") && recordId != null) {
-            pendingDeleteDao.enqueueAndDelete(PendingItemDeleteEntity(id, recordId))
-            if (_sync.value.connected) itemQueue.enqueueDelete("shopping_items", id)
-        } else itemDao.deleteById(id)
+        val local = itemDao.getByHandle(id) ?: return
+        val remote = if (local.id.startsWith("local_")) stableItemId(local.id) else local.id
+        if (recordId != null && remote != null) {
+            database.withTransaction {
+                pendingDeleteDao.upsert(PendingItemDeleteEntity(remote, recordId))
+                itemDao.deleteById(local.id)
+            }
+            if (_sync.value.connected && local.id !in syncMeta.pendingCreates) itemQueue.enqueueDelete("shopping_items", remote)
+        } else itemDao.deleteById(local.id)
         notifyWidgets()
     }
 
     fun updateNote(id: String, note: String) = scope.launch {
       listLock.withLock {
         if (_isGuest.value) return@launch // public links expose no note-write endpoint
-        val updated = itemDao.updateById(id) {
-            it.copy(note = note, updatedAt = now(), dirty = !id.startsWith("local_"))
+        val actualId = itemDao.getByHandle(id)?.id ?: return@launch
+        val updated = itemDao.updateById(actualId) {
+            it.edit { copy(note = note, updatedAt = now()) }
         } ?: return@launch
         pushFieldUpdate(updated, mapOf("note" to note))
       }
@@ -491,8 +594,9 @@ class ShopRepository @Inject constructor(
             runCatching { pb.publicRemove(token, id) }
             return@launch
         }
-        val updated = itemDao.updateById(id) {
-            it.copy(inList = false, checked = false, updatedAt = now(), dirty = !id.startsWith("local_"))
+        val actualId = itemDao.getByHandle(id)?.id ?: return@launch
+        val updated = itemDao.updateById(actualId) {
+            it.edit { copy(inList = false, checked = false, updatedAt = now()) }
         } ?: return@launch
         pushFieldUpdate(updated, mapOf("in_list" to false, "checked" to false))
         notifyWidgets()
@@ -502,8 +606,9 @@ class ShopRepository @Inject constructor(
     fun addBackToList(id: String) = scope.launch {
       listLock.withLock {
         if (_isGuest.value) return@launch
-        val updated = itemDao.updateById(id) {
-            it.copy(inList = true, checked = false, updatedAt = now(), dirty = !id.startsWith("local_"))
+        val actualId = itemDao.getByHandle(id)?.id ?: return@launch
+        val updated = itemDao.updateById(actualId) {
+            it.edit { copy(inList = true, checked = false, updatedAt = now()) }
         } ?: return@launch
         pushFieldUpdate(updated, mapOf("in_list" to true, "checked" to false))
         notifyWidgets()
@@ -511,58 +616,79 @@ class ShopRepository @Inject constructor(
     }
 
     fun clearCompleted() = scope.launch {
-      listLock.withLock {
-        val all = itemDao.getAll()
-        if (_isGuest.value) return@launch
-        val completed = all.filter { it.checked && it.inList }
-        if (completed.isEmpty()) return@launch
-        itemDao.upsertAll(completed.map { it.copy(checked = false, inList = false, updatedAt = now(), dirty = !it.id.startsWith("local_")) })
-        notifyWidgets()
-        val remote = completed.filter { !it.id.startsWith("local_") }.map { it.id }
-        if (remote.isEmpty()) return@launch
-        val body = mapOf<String, Any?>("in_list" to false, "checked" to false)
-        if (!_sync.value.connected) { remote.forEach { markDirty(it) }; return@launch }
-        if (remote.size == 1) { itemQueue.enqueueUpdate("shopping_items", remote[0], body); return@launch }
-        remote.forEach { syncMeta.beginWrite(it) }
+        val connection = activeConnection
+        val body = mapOf("checked" to false, "in_list" to false)
+        val ready = listLock.withLock {
+            if (_isGuest.value || activeConnection !== connection) return@launch
+            val completed = itemDao.getAll().filter { it.checked && it.inList }
+            if (completed.isEmpty()) return@launch
+            val rows = completed.map { it.edit { copy(checked = false, inList = false, updatedAt = now()) } }
+            itemDao.upsertAll(rows)
+            notifyWidgets()
+            if (!_sync.value.connected || !isNetworkAvailable()) return@launch
+            val batch = mutableListOf<ItemEntity>()
+            for (row in rows.filterNot { it.id.startsWith("local_") }) {
+                if (rows.size == 1 || itemQueue.has("shopping_items", row.id)) pushFieldUpdate(row, body)
+                else {
+                    batchIds.add(row.id)
+                    batch.add(row)
+                }
+            }
+            batch
+        }
+        // Keep the list interactive during bulk writes. An edit made meanwhile
+        // is sent once the earlier batch has been reconciled.
         try {
-            if (!pb.batchUpdateItems(remote, mapToJson(body))) {
-                remote.forEach { itemQueue.enqueueUpdate("shopping_items", it, body) }
+            for (group in ready.chunked(50)) {
+                if (connection !== activeConnection) return@launch
+                val result = pb.batchUpdateItems(group.map { it.id }, mapToJson(body))
+                listLock.withLock {
+                    if (connection !== activeConnection) return@launch
+                    database.withTransaction {
+                        result.filter { it.list == _sync.value.recordId }.forEach { record ->
+                            itemDao.updateById(record.id) { it.acknowledge(body, record, now()) }
+                        }
+                    }
+                }
             }
         } catch (e: Exception) {
-            remote.forEach { itemQueue.enqueueUpdate("shopping_items", it, body) }
+            if (e is CancellationException) throw e
+            if (activeConnection === connection && (e as? PbException)?.status !in listOf(400, 404)) showSyncFailure(e)
         } finally {
-            remote.forEach { syncMeta.endWrite(it) }
+            ready.forEach { batchIds.remove(it.id) }
+            if (ready.isNotEmpty() && activeConnection === connection) launchPendingWrites()
         }
-      }
     }
 
     fun clearPreviouslyUsed(planning: Boolean) = scope.launch {
-      listLock.withLock {
-        if (_isGuest.value) return@launch
-        val all = itemDao.getAll()
-        val prev = all.filter { !it.inList || (planning && it.checked) }
-        if (prev.isEmpty()) return@launch
-        val recordId = _sync.value.recordId
-        prev.forEach {
-            if (!it.id.startsWith("local_") && recordId != null) {
-                pendingDeleteDao.enqueueAndDelete(PendingItemDeleteEntity(it.id, recordId))
-            } else itemDao.deleteById(it.id)
+        val connection = activeConnection
+        val ids = listLock.withLock {
+            if (_isGuest.value || connection !== activeConnection) return@launch
+            val rows = itemDao.getAll().filter { !it.inList || planning && it.checked }
+            if (rows.isEmpty()) return@launch
+            val recordId = _sync.value.recordId
+            val remote = rows.mapNotNull { if (it.id.startsWith("local_")) stableItemId(it.id) else it.id }
+            database.withTransaction {
+                if (recordId != null) remote.forEach { pendingDeleteDao.upsert(PendingItemDeleteEntity(it, recordId)) }
+                rows.map { it.id }.chunked(500).forEach { itemDao.deleteByIds(it) }
+            }
+            notifyWidgets()
+            if (!_sync.value.connected || !isNetworkAvailable()) return@launch
+            remote
         }
-        notifyWidgets()
-        if (!_sync.value.connected) return@launch
-        val remote = prev.filter { !it.id.startsWith("local_") }.map { it.id }
-        if (remote.isEmpty()) return@launch
-        if (remote.size == 1) { itemQueue.enqueueDelete("shopping_items", remote[0]); return@launch }
-        remote.forEach { syncMeta.beginWrite(it) }
-        try {
-            if (!pb.batchDeleteItems(remote)) remote.forEach { itemQueue.enqueueDelete("shopping_items", it) }
-            else remote.forEach { pendingDeleteDao.deleteById(it) }
-        } catch (e: Exception) {
-            remote.forEach { itemQueue.enqueueDelete("shopping_items", it) }
-        } finally {
-            remote.forEach { syncMeta.endWrite(it) }
+        val creating = syncMeta.pendingCreates.mapNotNull(::stableItemId).toSet()
+        for (group in ids.filterNot { it in creating }.chunked(50)) {
+            if (activeConnection !== connection) return@launch
+            try {
+                if (group.size > 1 && pb.batchDeleteItems(group)) {
+                    database.withTransaction { group.forEach { pendingDeleteDao.deleteById(it) } }
+                } else if (activeConnection === connection) group.forEach { itemQueue.enqueueDelete("shopping_items", it) }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (activeConnection === connection) showSyncFailure(e)
+                return@launch
+            }
         }
-      }
     }
 
     /** Auto-clear stale completed items (>1h), called on resume. */
@@ -592,67 +718,105 @@ class ShopRepository @Inject constructor(
     }
 
     fun setListName(name: String?) = scope.launch {
-      listLock.withLock {
-        _listName.value = name
-        prefs.setListName(name)
-        upsertActiveListMeta()
-        val recordId = _sync.value.recordId
-        if (_sync.value.connected && recordId != null) {
-            runCatching {
-                val data = buildJsonObject {
-                    listDataRef.forEach { (k, v) -> if (k != "listName") put(k, v) }
-                    if (name == null) put("listName", JsonNull) else put("listName", name)
-                }
-                listDataRef = pb.updateListData(recordId, data).data ?: data
-            }
+        listLock.withLock {
+            if (_isGuest.value) return@launch
+            _listName.value = name
+            prefs.setListName(name)
+            val s = prefs.snapshot()
+            prefs.setLists(s.lists.map {
+                if (it.id == s.activeListId) it.copy(name = name, pendingName = it.recordId != null) else it
+            })
+            launchPendingWrites()
         }
-      }
     }
 
-    /** Create a reusable suggestion for this list, optionally adding it to the purchase. */
-    suspend fun createProduct(name: String, categoryKey: String, quantity: String = "", note: String = "", addToList: Boolean = true, expectedListId: String? = null): ProductCommandResult =
-        productCommand(expectedListId) {
-            val clean = name.trim()
-            validateProduct(clean, categoryKey, quantity.trim(), note)?.let { return@productCommand ProductCommandResult(CommandStatus.VALIDATION_ERROR, error = it) }
-            if (_isGuest.value) {
-                val token = guestToken()
-                if (_shareMode.value != "plan" || token == null || !addToList) return@productCommand ProductCommandResult(CommandStatus.FAILED, error = "PERMISSION")
-                pb.publicAdd(token, clean, categoryKey, myName(), quantity.trim(), note)
-                return@productCommand ProductCommandResult(CommandStatus.SYNCED, categoryKey = categoryKey)
-            }
-            val cats = currentCategories()
-            if (!cats.containsKey(categoryKey)) return@productCommand ProductCommandResult(CommandStatus.VALIDATION_ERROR, error = "CATEGORY_NOT_FOUND")
-            if (cats[categoryKey]?.items?.any { localizedVariants(it).any { candidate -> normalizeProductName(candidate) == normalizeProductName(clean) } } == true) {
-                return@productCommand ProductCommandResult(CommandStatus.DUPLICATE, error = "DUPLICATE_CATALOG", categoryKey = categoryKey)
-            }
-            if (addToList) {
-                val existing = itemDao.getAll().firstOrNull { normalizeProductName(it.name) == normalizeProductName(clean) && it.inList && !it.checked }
-                if (existing != null) return@productCommand ProductCommandResult(CommandStatus.DUPLICATE, existing.id, categoryKey, "DUPLICATE_LIST")
-            }
-            val id = newCatalogId()
-            persistCatalogMutationLocked("list_items", buildJsonObject { put("category_key", categoryKey); put("name", clean) }, id)
-            categoryDao.insertItem(CustomItemEntity(categoryKey = categoryKey, name = clean, sourceId = id))
-            val purchaseId = if (addToList) addShoppingProductLocked(clean, categoryKey, quantity.trim(), note, id, "custom", categoryKey) else null
-            launchPendingWrites()
-            ProductCommandResult(savedStatus(), purchaseId, categoryKey)
-        }
+    suspend fun createProduct(
+        name: String, categoryKey: String, quantity: String = "", note: String = "",
+        addToList: Boolean = true, expectedListId: String? = null,
+    ): ProductCommandResult = addProducts(listOf(QuickDraft(name, categoryKey, quantity, note)), addToList, expectedListId)
 
-    /** Catalog selection adds to the purchase without creating another suggestion. */
-    suspend fun addCatalogProduct(product: LocalizedItem, categoryKey: String, displayName: String? = null, expectedListId: String? = null): ProductCommandResult = productCommand(expectedListId) {
-        val language = com.bor_devs.shoplist.domain.Lang.from(settingsCache?.appLang ?: java.util.Locale.getDefault().language)
-        val name = displayName?.trim()?.ifBlank { null } ?: product.forLang(language).trim()
-        val existing = itemDao.getAll().firstOrNull { normalizeProductName(it.name) == normalizeProductName(name) && it.inList && !it.checked }
-        if (existing != null) return@productCommand ProductCommandResult(CommandStatus.DUPLICATE, existing.id, categoryKey, "DUPLICATE_LIST")
+    /** One transaction and one write burst, even when pasting a whole shopping list. */
+    suspend fun addProducts(
+        drafts: List<QuickDraft>, addToList: Boolean = true, expectedListId: String? = null,
+    ): ProductCommandResult = productCommand(expectedListId) {
+        if (drafts.size !in 1..100) return@productCommand ProductCommandResult(CommandStatus.VALIDATION_ERROR, error = "INVALID_COUNT")
+        val cats = currentCategories()
+        for (draft in drafts) {
+            validateProduct(draft.name.trim(), draft.category, draft.quantity.trim(), draft.note)?.let {
+                return@productCommand ProductCommandResult(CommandStatus.VALIDATION_ERROR, error = it)
+            }
+            if (draft.category !in cats) return@productCommand ProductCommandResult(CommandStatus.VALIDATION_ERROR, error = "CATEGORY_NOT_FOUND")
+        }
         if (_isGuest.value) {
             val token = guestToken()
-            if (token == null || _shareMode.value != "plan") return@productCommand ProductCommandResult(CommandStatus.FAILED, error = "PERMISSION")
-            pb.publicAdd(token, name, categoryKey, myName())
-            return@productCommand ProductCommandResult(CommandStatus.SYNCED, categoryKey = categoryKey)
+            if (_shareMode.value != "plan" || token == null || !addToList || drafts.size != 1)
+                return@productCommand ProductCommandResult(CommandStatus.FAILED, error = "PERMISSION")
+            val draft = drafts.single()
+            pb.publicAdd(token, draft.name.trim(), draft.category, myName(), draft.quantity.trim(), draft.note)
+            return@productCommand ProductCommandResult(CommandStatus.SYNCED, categoryKey = draft.category)
         }
-        val effective = currentCategories()[categoryKey]?.items?.firstOrNull { localizedVariants(it).any { value -> normalizeProductName(value) == normalizeProductName(name) } } ?: product
-        val id = addShoppingProductLocked(name, categoryKey, "", "", effective.sourceId, effective.sourceKind, categoryKey)
+        val index = mutableMapOf<String, LocalizedItem>()
+        for (category in cats.values) for (item in category.items) {
+            localizedVariants(item).forEach { index.putIfAbsent(normalizeProductName(it), item) }
+        }
+        val rows = itemDao.getAll()
+        val byName = rows.associateBy { normalizeProductName(it.name) }.toMutableMap()
+        val ids = mutableListOf<String>()
+        val changes = mutableListOf<PurchaseChange>()
+        var duplicate: ItemEntity? = null
+        for (draft in drafts) {
+            val name = draft.name.trim()
+            val key = normalizeProductName(name)
+            val known = index[key]
+            val category = draft.category
+            if (known != null && !addToList && known.sourceCategory == category)
+                return@productCommand ProductCommandResult(CommandStatus.DUPLICATE, error = "DUPLICATE_CATALOG", categoryKey = category)
+            val names = (known?.let(::localizedVariants).orEmpty().map(::normalizeProductName) + key).distinct()
+            val matches = names.mapNotNull { byName[it] }
+            val active = matches.firstOrNull { it.inList && !it.checked }
+            if (active != null && addToList) { duplicate = active; continue }
+            val product = if (known != null && addToList) known else {
+                val id = newCatalogId()
+                persistCatalogMutationLocked("list_items", buildJsonObject { put("category_key", category); put("name", name) }, id)
+                categoryDao.insertItem(CustomItemEntity(categoryKey = category, name = name, sourceId = id))
+                LocalizedItem(name, name, name, id, "custom", category).also { index[key] = it }
+            }
+            if (addToList) {
+                val entity = addShoppingProductLocked(draft, product, matches.firstOrNull())
+                ids.add(entity.id)
+                changes.add(PurchaseChange(matches.firstOrNull()?.toDomain(), entity.toDomain()))
+                names.forEach { byName[it] = entity }
+            }
+        }
+        if (addToList && ids.isEmpty()) return@productCommand ProductCommandResult(CommandStatus.DUPLICATE, duplicate?.id, drafts.first().category, "DUPLICATE_LIST")
         launchPendingWrites()
-        ProductCommandResult(savedStatus(), id, categoryKey)
+        ProductCommandResult(savedStatus(), ids.firstOrNull(), drafts.first().category, itemIds = ids, undo = changes)
+    }
+
+    suspend fun undoPurchases(changes: List<PurchaseChange>, expectedListId: String) {
+        listLock.withLock {
+            if (_isGuest.value || prefs.snapshot().activeListId != expectedListId) return
+            database.withTransaction {
+                for (change in changes) {
+                    val current = itemDao.getByHandle(change.after.id) ?: continue
+                    val restored = change.revert(current.toDomain()) ?: continue
+                    itemDao.upsert(current.edit {
+                        copy(inList = restored.inList, checked = restored.checked, quantity = restored.quantity,
+                            note = restored.note, category = restored.category, sourceId = restored.sourceId,
+                            sourceKind = restored.sourceKind, sourceCategory = restored.sourceCategory, updatedAt = now())
+                    })
+                }
+            }
+            launchPendingWrites()
+        }
+    }
+
+    suspend fun addCatalogProduct(
+        product: LocalizedItem, categoryKey: String, displayName: String? = null, expectedListId: String? = null,
+    ): ProductCommandResult {
+        val language = com.bor_devs.shoplist.domain.Lang.from(settingsCache?.appLang ?: java.util.Locale.getDefault().language)
+        val name = displayName?.trim()?.ifBlank { null } ?: product.forLang(language).trim()
+        return createProduct(name, categoryKey, expectedListId = expectedListId)
     }
 
     /** Edit this purchase; catalog changes require the explicit opt-in. */
@@ -660,8 +824,8 @@ class ShopRepository @Inject constructor(
         validateProduct(name.trim(), categoryKey, quantity.trim(), note)?.let { return@productCommand ProductCommandResult(CommandStatus.VALIDATION_ERROR, error = it) }
         if (_isGuest.value) return@productCommand ProductCommandResult(CommandStatus.FAILED, error = "PERMISSION")
         if (!currentCategories().containsKey(categoryKey)) return@productCommand ProductCommandResult(CommandStatus.VALIDATION_ERROR, error = "CATEGORY_NOT_FOUND")
-        val old = itemDao.getById(itemId) ?: return@productCommand ProductCommandResult(CommandStatus.FAILED, error = "NOT_FOUND")
-        val duplicate = itemDao.getAll().firstOrNull { it.id != itemId && normalizeProductName(it.name) == normalizeProductName(name) && it.inList && !it.checked }
+        val old = itemDao.getByHandle(itemId) ?: return@productCommand ProductCommandResult(CommandStatus.FAILED, error = "NOT_FOUND")
+        val duplicate = itemDao.getAll().firstOrNull { it.id != old.id && normalizeProductName(it.name) == normalizeProductName(name) && it.inList && !it.checked }
         if (duplicate != null) return@productCommand ProductCommandResult(CommandStatus.DUPLICATE, duplicate.id, categoryKey, "DUPLICATE_LIST")
         val catalog = currentCategories()
         val original = catalog[old.sourceCategory.ifBlank { old.category }]?.items?.firstOrNull {
@@ -688,9 +852,12 @@ class ShopRepository @Inject constructor(
                 categoryDao.insertItem(CustomItemEntity(categoryKey = categoryKey, name = name.trim(), sourceId = sourceId))
             }
         }
-        val updated = old.copy(name = name.trim(), category = categoryKey, quantity = quantity.trim(), note = note, sourceId = sourceId, sourceKind = sourceKind, sourceCategory = if (saveToCatalog) categoryKey else old.sourceCategory, dirty = !old.id.startsWith("local_"), updatedAt = now())
+        val updated = old.edit {
+            copy(name = name.trim(), category = categoryKey, quantity = quantity.trim(), note = note,
+                sourceId = sourceId, sourceKind = sourceKind, sourceCategory = if (saveToCatalog) categoryKey else old.sourceCategory, updatedAt = now())
+        }
         itemDao.upsert(updated)
-        pushFieldUpdate(updated, editableItemFields(updated))
+        pushFieldUpdate(updated, updated.pendingPatch())
         launchPendingWrites()
         notifyWidgets()
         ProductCommandResult(savedStatus(), itemId, categoryKey)
@@ -784,25 +951,46 @@ class ShopRepository @Inject constructor(
     private fun newCatalogId() = UUID.randomUUID().toString().replace("-", "").take(15)
     private suspend fun currentCategories() = buildCategories(serverCatalog.value, categoryDao.getCategories(), categoryDao.getItems())
 
-    private fun editableItemFields(item: ItemEntity): Map<String, Any?> = mapOf(
-        "name" to item.name, "category" to item.category, "quantity" to item.quantity, "note" to item.note,
-        "catalog_source_id" to item.sourceId, "catalog_source_kind" to item.sourceKind, "catalog_source_category" to item.sourceCategory,
-    )
-
-    private suspend fun addShoppingProductLocked(name: String, category: String, quantity: String, note: String, sourceId: String, sourceKind: String, sourceCategory: String): String {
-        val existing = itemDao.getAll().firstOrNull { normalizeProductName(it.name) == normalizeProductName(name) }
-        val entity = if (existing != null) existing.copy(inList = true, checked = false, category = category, quantity = quantity.ifBlank { existing.quantity }, note = note.ifBlank { existing.note }, sourceId = sourceId, sourceKind = sourceKind, sourceCategory = sourceCategory, updatedAt = now(), dirty = !existing.id.startsWith("local_"))
-        else ItemEntity("local_${UUID.randomUUID()}", name, false, note, category, true, 0, now(), false, quantity = quantity, sourceId = sourceId, sourceKind = sourceKind, sourceCategory = sourceCategory)
+    private suspend fun addShoppingProductLocked(draft: QuickDraft, product: LocalizedItem, existing: ItemEntity?): ItemEntity {
+        val category = draft.category
+        val source = product.sourceCategory.ifBlank { category }
+        val entity = if (existing != null) existing.edit {
+            copy(inList = true, checked = false, category = draft.category,
+                quantity = draft.quantity.trim().ifBlank { existing.quantity }, note = draft.note.ifBlank { existing.note },
+                sourceId = product.sourceId, sourceKind = product.sourceKind, sourceCategory = source, updatedAt = now())
+        } else {
+            val id = "local_" + UUID.randomUUID()
+            ItemEntity(id, draft.name.trim(), false, draft.note, category, true, 0, now(), false, quantity = draft.quantity.trim(),
+                sourceId = product.sourceId, sourceKind = product.sourceKind, sourceCategory = source, externalId = id)
+        }
         itemDao.upsert(entity)
-        if (!entity.id.startsWith("local_")) pushFieldUpdate(entity, editableItemFields(entity) + mapOf("in_list" to true, "checked" to false))
-        notifyWidgets()
-        return entity.id
+        return entity
     }
 
+    /** Coalesce rapid adds without cancelling an already submitted write. */
     private fun launchPendingWrites() {
-        scope.launch {
-            flushCatalogMutations()
-            _sync.value.recordId?.takeIf { _sync.value.connected }?.let { pushPending(it) }
+        val connection = activeConnection
+        if (writeJob?.isActive == true) return
+        writeJob = scope.launch {
+            delay(65)
+            writeJob = null
+            if (activeConnection !== connection) return@launch
+            notifyWidgets()
+            if (!pb.hasServer || _isGuest.value) return@launch
+            val recordId = _sync.value.recordId
+            if (recordId == null) {
+                listLock.withLock { if (activeConnection === connection) syncActiveListToServer() }
+                return@launch
+            }
+            if (!_sync.value.connected || !isNetworkAvailable()) return@launch
+            launch { flushCatalogMutations() }
+            try {
+                pushPending(recordId)
+                pushMetadata(recordId, connection)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                if (connection === activeConnection) showSyncFailure(e)
+            }
         }
     }
 
@@ -912,7 +1100,7 @@ class ShopRepository @Inject constructor(
     private suspend fun remapCatalogSourceLocked(oldId: String, remoteId: String) {
         categoryDao.getItems().filter { it.sourceId == oldId }.forEach { categoryDao.insertItem(it.copy(sourceId = remoteId)) }
         itemDao.getAll().filter { it.sourceId == oldId && it.sourceKind == "custom" }.forEach {
-            val updated = it.copy(sourceId = remoteId, dirty = !it.id.startsWith("local_"))
+            val updated = it.edit { copy(sourceId = remoteId) }
             itemDao.upsert(updated)
             pushFieldUpdate(updated, mapOf("catalog_source_id" to remoteId))
         }
@@ -936,9 +1124,55 @@ class ShopRepository @Inject constructor(
             val connection = activeConnection
             if (!_sync.value.connected || _isGuest.value || !isNetworkAvailable()) return
             val rows = catalogMutationDao.forList(origin, listId).filter { it.revision > it.acknowledgedRevision && it.nextAttemptAt <= now() }
-            for (row in rows.sortedBy { if (it.collection == "list_categories") 0 else 1 }) {
+            fun belongs(row: CatalogMutationEntity) = (row.remoteListId.isBlank() || row.remoteListId == remoteListId) &&
+                (row.principalId.isBlank() || row.principalId == sessionUserId)
+            val sent = mutableSetOf<String>()
+            // New suggestions have stable ids and a unique key on the server.
+            // A conflict or older server falls back to natural-key adoption.
+            val fresh = rows.filter { it.collection == "list_items" && !it.deleted && it.acknowledgedRevision == 0L &&
+                it.remoteId.isBlank() && belongs(it) }
+            if (rows.none { it.collection == "list_categories" }) for (group in fresh.chunked(pb.createBatchSize)) {
+                if (group.size < 2) break
                 if (!isActiveConnection(remoteListId, origin, connection) || prefs.snapshot().activeListId != listId) return
-                if (row.remoteListId.isNotBlank() && row.remoteListId != remoteListId || row.principalId.isNotBlank() && row.principalId != sessionUserId) {
+                try {
+                    pb.createCatalogBatch(remoteListId, group.map { it.entityId to catalogPayload(it) },
+                        PocketBaseClient.Endpoint(origin, token))
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    val status = (e as? PbException)?.status ?: 0
+                    if (status in setOf(400, 404, 405, 409, 413)) break
+                    // A network failure might hide a committed batch. Do not
+                    // send dozens of individual retries in the same pass.
+                    val permanent = status in 400..499 && status !in setOf(401, 408, 429)
+                    listLock.withLock {
+                        database.withTransaction {
+                            group.forEach { row ->
+                                catalogMutationDao.fail(origin, listId, row.entityId, row.revision,
+                                    if (permanent) Long.MAX_VALUE else now() + minOf(300_000L, 1000L shl minOf(row.attempts, 8)),
+                                    if (permanent) "HTTP_$status" else "PENDING")
+                            }
+                        }
+                        if (isActiveConnection(remoteListId, origin, connection)) {
+                            refreshCatalogStatusLocked()
+                            showSyncFailure(e)
+                        }
+                    }
+                    return
+                }
+                listLock.withLock {
+                    database.withTransaction {
+                        group.forEach { row ->
+                            catalogMutationDao.acknowledge(origin, listId, row.entityId, row.entityId, remoteListId, row.revision)
+                            sent.add(row.entityId)
+                        }
+                    }
+                    if (isActiveConnection(remoteListId, origin, connection)) refreshCatalogStatusLocked()
+                }
+            }
+            for (row in rows.sortedBy { if (it.collection == "list_categories") 0 else 1 }) {
+                if (row.entityId in sent) continue
+                if (!isActiveConnection(remoteListId, origin, connection) || prefs.snapshot().activeListId != listId) return
+                if (!belongs(row)) {
                     catalogMutationDao.fail(origin, listId, row.entityId, row.revision, Long.MAX_VALUE, "HTTP_403")
                     listLock.withLock { refreshCatalogStatusLocked() }
                     continue
@@ -955,7 +1189,7 @@ class ShopRepository @Inject constructor(
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     val status = (e as? com.bor_devs.shoplist.data.remote.PbException)?.status ?: 0
-                    val permanent = status in 400..499 && status != 429 && status != 401
+                    val permanent = status in 400..499 && status !in setOf(401, 408, 429)
                     val delayMs = if (permanent) Long.MAX_VALUE else now() + minOf(300_000L, 1000L shl minOf(row.attempts, 8))
                     catalogMutationDao.fail(origin, listId, row.entityId, row.revision, delayMs, if (permanent) "HTTP_$status" else "PENDING")
                     listLock.withLock { if (pb.baseUrl == origin && prefs.snapshot().activeListId == listId) refreshCatalogStatusLocked() }
@@ -987,23 +1221,6 @@ class ShopRepository @Inject constructor(
     /** Hiding a catalog suggestion never removes a current purchase. */
     fun deactivateProduct(item: LocalizedItem) = scope.launch { setProductHidden(item, true) }
     fun reactivateProduct(item: LocalizedItem) = scope.launch { setProductHidden(item, false) }
-
-    private suspend fun loadListDisabled(recordId: String) {
-        val origin = pb.baseUrl
-        val connection = activeConnection
-        runCatching {
-            val records = pb.getListDisabledProducts(recordId)
-            listLock.withLock {
-                if (isActiveConnection(recordId, origin, connection)) { disabledDao.replaceAll(records.map { DisabledProductEntity(it.name) }); restorePendingCatalogLocked() }
-            }
-        }
-        runCatching {
-            val records = pb.getListDisabledCategories(recordId)
-            listLock.withLock {
-                if (isActiveConnection(recordId, origin, connection)) { _disabledCategories.value = records.map { it.key }.toSet(); restorePendingCatalogLocked() }
-            }
-        }
-    }
 
     /** Hide a category in this list without removing its purchases. */
     fun deactivateCategory(key: String) = scope.launch { setCategoryHidden(key, true) }
@@ -1104,14 +1321,14 @@ class ShopRepository @Inject constructor(
     }
 
     fun setActiveListEmoji(emoji: String) = scope.launch {
-      listLock.withLock {
-        val s = prefs.snapshot()
-        prefs.setLists(s.lists.map { if (it.id == s.activeListId) it.copy(emoji = emoji) else it })
-        val rid = _sync.value.recordId
-        if (_sync.value.connected && rid != null) {
-            runCatching { listDataRef = pb.updateListData(rid, JsonObject(listDataRef + mapOf("emoji" to JsonPrimitive(emoji)))).data ?: listDataRef }
+        listLock.withLock {
+            if (_isGuest.value) return@launch
+            val s = prefs.snapshot()
+            prefs.setLists(s.lists.map {
+                if (it.id == s.activeListId) it.copy(emoji = emoji, pendingEmoji = true) else it
+            })
+            launchPendingWrites()
         }
-      }
     }
 
     /** Snapshot the current active items into the DataStore cache; returns the new map. */
@@ -1141,10 +1358,12 @@ class ShopRepository @Inject constructor(
         activeConnection = Any()
         stopGuest()
         connectJob?.cancel()
-        realtime.stop(); realtimeJob?.cancel(); presenceJob?.cancel(); memberPollJob?.cancel()
+        realtime.stop(); realtimeJob?.cancel(); presenceJob?.cancel(); writeJob?.cancel(); retryWriteJob?.cancel(); promoteJob?.cancel()
         _activeUsers.value = emptyList()
         listDataRef = JsonObject(emptyMap())
-        _sync.update { it.copy(connected = false, code = code, recordId = recordId, msg = "", msgType = MsgType.INFO) }
+        _refreshing.value = false
+        itemQueue.clear()
+        _sync.update { it.copy(connected = false, code = code, recordId = recordId, msg = "", msgType = MsgType.INFO, transport = Transport.LOCAL, lastSync = 0) }
     }
 
     /** Keep the active SavedList's metadata aligned with the current name/sync linkage. */
@@ -1156,82 +1375,106 @@ class ShopRepository @Inject constructor(
         val code = _sync.value.code
         val recordId = _sync.value.recordId
         prefs.setLists(s.lists.map {
-            if (it.id == activeId) it.copy(name = name, code = code, recordId = recordId, isLocal = code == null) else it
+            if (it.id == activeId) it.copy(name = name, code = code, recordId = recordId, isLocal = recordId == null) else it
         })
     }
 
     // ---- Sync / connect ----
 
     fun createList(name: String) = scope.launch {
-      listLock.withLock {
-        if (!ensureGuestSession()) { setMsg("No server", MsgType.ERROR); return@launch }
-        runCatching {
-            val r = pb.createList(name)
-            _listName.value = name; prefs.setListName(name)
-            setConnected(r.inviteCode, r.id)
-            addToHistory(r.inviteCode)
-            connectToList(r.id)
-        }.onFailure { setMsg("Error", MsgType.ERROR) }
-      }
-    }
-
-    /**
-     * Lazy auto-sync: when a server is configured, promote the *current* local
-     * list to a synced one (creates it on the server, keeping its name, and
-     * pushes the local items via connectToList → pushPending). No-op without a
-     * server or if the active list is already synced. This is what makes
-     * "server ⇒ every list synced" hold without a manual "create shared" step.
-     */
-    private suspend fun syncActiveListToServer() {
-        if (!pb.hasServer || _sync.value.recordId != null) return
-        if (!ensureGuestSession()) return
-        val name = _listName.value
-        runCatching {
-            val r = pb.createList(name?.ifBlank { null } ?: "Shopping list")
-            setConnected(r.inviteCode, r.id)
-            addToHistory(r.inviteCode)
-            connectToList(r.id)
+        listLock.withLock {
+            if (_isGuest.value || _sync.value.recordId != null) return@launch
+            if (name.isNotBlank()) {
+                _listName.value = name
+                prefs.setListName(name)
+            }
+            syncActiveListToServer(explicit = true)
         }
     }
 
-    /** Joins the list membership and reports whether local data would be affected. */
-    suspend fun beginJoin(code: String): JoinInfo? {
-        val sourceListId = prefs.snapshot().activeListId
+    /** Caller holds listLock. Network operations never hold it, so adding
+     * another product or changing lists stays instant on a slow server. */
+    private suspend fun syncActiveListToServer(explicit: Boolean = false) {
+        if (!pb.hasServer || _sync.value.recordId != null || _isGuest.value || promoteJob?.isActive == true) return
+        val s = prefs.snapshot()
+        val local = s.lists.firstOrNull { it.id == s.activeListId } ?: return
+        if (!explicit && (!local.autoSync || local.id == "default" && local.name.isNullOrBlank() &&
+                itemDao.ids().isEmpty() && local.code == null && catalogPendingCount.value == 0)) return
+        val connection = activeConnection
         val origin = pb.baseUrl
-        if (!ensureGuestSession()) return null
-        val r = runCatching { pb.joinList(code.trim().uppercase()) }.getOrNull() ?: return null
-        return JoinInfo(r.id, r.name, r.inviteCode.ifBlank { code.trim().uppercase() }, itemDao.getAll().isNotEmpty(), sourceListId, origin)
+        val name = _listName.value
+        _sync.update { it.copy(transport = if (isNetworkAvailable()) Transport.CONNECTING else Transport.OFFLINE) }
+        promoteJob = scope.launch {
+            var attempts = 0
+            while (connection === activeConnection && _sync.value.recordId == null && pb.baseUrl == origin) {
+                try {
+                    check(isNetworkAvailable() && ensureGuestSession()) { "Session unavailable" }
+                    if (connection !== activeConnection || origin != pb.baseUrl) return@launch
+                    val result = if (local.code != null) pb.joinList(local.code)
+                        else pb.createList(name?.ifBlank { null } ?: "Shopping list")
+                    listLock.withLock {
+                        val current = prefs.snapshot()
+                        if (connection !== activeConnection || current.activeListId != local.id || origin != pb.baseUrl) return@launch
+                        val code = result.inviteCode.ifBlank { local.code }
+                        prefs.setLists(current.lists.map {
+                            if (it.id == local.id) it.copy(autoSync = true, pendingName = _listName.value != name,
+                                pendingEmoji = it.emoji != "🛒") else it
+                        })
+                        setConnected(code, result.id)
+                        if (!code.isNullOrBlank()) addToHistory(code)
+                        connectToList(result.id)
+                    }
+                    return@launch
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    if (connection !== activeConnection) return@launch
+                    showSyncFailure(e)
+                    if (_sync.value.transport != Transport.RETRYING) return@launch
+                    delay(minOf(60_000L, 2000L shl minOf(attempts++, 5)))
+                }
+            }
+        }
     }
 
-    fun finishJoin(info: JoinInfo, replace: Boolean) = scope.launch {
-      listLock.withLock {
-        val s = prefs.snapshot()
-        if (s.activeListId != info.sourceListId || pb.baseUrl != info.serverUrl) return@launch
-        val sourceRecordId = _sync.value.recordId
-        val existing = s.lists.firstOrNull { it.recordId == info.recordId }
-        goLocal()
-        val sourceItems = itemDao.getAll()
-        val copying = existing?.id?.let { it != s.activeListId } == true ||
-            (sourceRecordId != null && sourceRecordId != info.recordId)
-        if (copying) {
-            snapshotActiveItems(s)
-            val id = existing?.id ?: ("list_" + UUID.randomUUID())
-            val target = (s.listCaches[id] ?: emptyList()).map { it.toEntity() }
-            val copies = if (replace) emptyList() else sourceItems.map {
-                it.copy(id = "local_" + UUID.randomUUID(), serverUpdated = 0, dirty = false, sourceId = "", sourceKind = "", sourceCategory = "")
+    /** Called only after explicit confirmation. The previous list, including
+     * unsent edits and local catalog, stays in its own cache. */
+    suspend fun joinByCode(code: String): Boolean {
+        val source = prefs.snapshot().activeListId
+        val origin = pb.baseUrl
+        if (!ensureGuestSession() || origin != pb.baseUrl) return false
+        val principal = sessionUserId
+        val result = pb.joinList(code)
+        return listLock.withLock {
+            val s = prefs.snapshot()
+            if (source != s.activeListId || origin != pb.baseUrl || principal != sessionUserId) return@withLock false
+            val known = s.lists.firstOrNull { it.recordId == result.id && it.role != "guest" }
+            val pristine = source == "default" && _sync.value.recordId == null && _sync.value.code == null &&
+                s.listName.isNullOrBlank() && itemDao.ids().isEmpty() && categoryDao.getItems().isEmpty() &&
+                categoryDao.getCategories().isEmpty() && _disabledCategories.value.isEmpty() && disabledDao.getAll().isEmpty()
+            val id = known?.id ?: if (pristine) source else "list_" + result.id
+            val name = if (known?.pendingName == true) known.name else result.name.takeUnless { it.isBlank() || it == "Shopping list" }
+            val invite = result.inviteCode.ifBlank { code }
+            val target = (known ?: SavedList(id, role = "admin")).copy(
+                name = name, recordId = result.id, code = invite, isLocal = false, autoSync = true,
+            )
+            goLocal()
+            if (source != id) {
+                val caches = snapshotActiveItems(s)
+                val targetRows = caches[id].orEmpty().map { it.toEntity() }
+                prefs.setListCaches(caches - id)
+                prefs.setActiveListId(id)
+                itemDao.replaceAll(targetRows)
+                restoreListExtras(s.listExtras[id])
             }
-            prefs.setLists(if (existing != null) s.lists.map {
-                if (it.id == id && it.role == "guest") it.copy(role = "admin") else it
-            } else s.lists + SavedList(id, info.name, code = info.code, recordId = info.recordId, isLocal = false))
-            prefs.setActiveListId(id)
-            itemDao.replaceAll(target + copies)
-            restoreListExtras(s.listExtras[id])
-        } else if (replace) itemDao.clear()
-        _listName.value = info.name; prefs.setListName(info.name)
-        setConnected(info.code, info.recordId)
-        addToHistory(info.code)
-        connectToList(info.recordId)
-      }
+            prefs.setLists(if (s.lists.any { it.id == id }) s.lists.map { if (it.id == id) target else it } else s.lists + target)
+            _listName.value = name
+            prefs.setListName(name)
+            setConnected(invite, result.id)
+            addToHistory(invite)
+            notifyWidgets()
+            connectToList(result.id)
+            true
+        }
     }
 
     fun rotateCode() = scope.launch {
@@ -1377,29 +1620,63 @@ class ShopRepository @Inject constructor(
         activeConnection = connection
         val origin = pb.baseUrl
         connectJob?.cancel()
-        realtime.stop(); realtimeJob?.cancel(); presenceJob?.cancel(); memberPollJob?.cancel()
+        realtime.stop(); realtimeJob?.cancel(); presenceJob?.cancel(); writeJob?.cancel(); retryWriteJob?.cancel(); promoteJob?.cancel()
         _activeUsers.value = emptyList()
-        _sync.update { it.copy(connected = false, code = token, recordId = recordId, msg = "", msgType = MsgType.INFO) }
+        _sync.update { it.copy(connected = false, code = token, recordId = recordId, msg = "", msgType = MsgType.INFO,
+            transport = Transport.CONNECTING, lastSync = 0) }
         _isGuest.value = true
         guestJob?.cancel()
         guestJob = scope.launch {
-            while (true) {
-                runCatching {
-                    val snap = pb.publicSnapshot(token)
-                    listLock.withLock {
-                    if (activeConnection !== connection || guestToken() != token || pb.baseUrl != origin) return@withLock
-                    _shareMode.value = snap.mode
+            foreground.collectLatest { visible ->
+                if (!visible) return@collectLatest
+                while (activeConnection === connection) {
+                    readPublicList(token, origin, connection)
+                    delay(if (_sync.value.transport == Transport.POLLING) 5_000L else 15_000L)
+                }
+            }
+        }
+    }
+
+    private val guestRead = Mutex()
+    private suspend fun readPublicList(token: String, origin: String, connection: Any) = guestRead.withLock {
+        fun current() = activeConnection === connection && guestToken() == token && pb.baseUrl == origin
+        if (!current()) return@withLock
+        if (!isNetworkAvailable()) {
+            _sync.update { it.copy(transport = Transport.OFFLINE) }
+            return@withLock
+        }
+        try {
+            val snap = pb.publicSnapshot(token)
+            listLock.withLock update@{
+                if (!current()) return@update
+                _shareMode.value = snap.mode
                 quantitySupported.value = snap.quantitySupported
-                    _listName.value = snap.list.name.ifBlank { null }
-                    prefs.setListName(snap.list.name.ifBlank { null })
-                    itemDao.replaceAll(snap.items.map {
-                        ItemEntity(it.id, it.name, it.checked, it.note, it.category.ifBlank { "other" }, true, 0, now(), false, it.addedBy, it.checkedBy, it.quantity)
-                    })
-                    notifyWidgets()
+                val name = snap.list.name.ifBlank { null }
+                var changed = _listName.value != name
+                if (changed) {
+                    _listName.value = name
+                    prefs.setListName(name)
+                }
+                itemDao.mergeAll(_sync.value.recordId.orEmpty()) { rows, _ ->
+                    val old = rows.associateBy { it.id }
+                    if (rows.size != snap.items.size) changed = true
+                    snap.items.map { record ->
+                        val prior = old[record.id]
+                        val next = ItemEntity(record.id, record.name, record.checked, record.note,
+                            record.category.ifBlank { "other" }, true, 0, prior?.updatedAt ?: now(), false,
+                            record.addedBy, record.checkedBy, record.quantity)
+                        if (prior == next) prior else {
+                            changed = true
+                            next.copy(updatedAt = now())
+                        }
                     }
                 }
-                delay(5_000)
+                if (changed) notifyWidgets()
+                _sync.update { it.copy(transport = Transport.POLLING, lastSync = now()) }
             }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (current()) showSyncFailure(e, retryWrite = false)
         }
     }
 
@@ -1408,14 +1685,19 @@ class ShopRepository @Inject constructor(
     }
 
     private suspend fun disconnectLocked() {
-        activeConnection = Any()
-        stopGuest()
-        connectJob?.cancel()
-        realtime.stop(); realtimeJob?.cancel(); presenceJob?.cancel(); memberPollJob?.cancel()
-        _activeUsers.value = emptyList()
-        _sync.update { it.copy(connected = false, code = null, recordId = null, msg = "", msgType = MsgType.INFO) }
+        val s = prefs.snapshot()
+        goLocal()
         prefs.setSync(null, null)
-        upsertActiveListMeta()
+        // Keep a disconnected list local across restarts. A later explicit
+        // share creates independent ids and can't edit the old server list.
+        itemDao.replaceAll(itemDao.getAll().map {
+            val id = "local_" + UUID.randomUUID()
+            it.copy(id = id, externalId = id, dirty = false, pendingFields = "", serverUpdated = 0)
+        })
+        prefs.setLists(s.lists.map {
+            if (it.id == s.activeListId) it.copy(code = null, recordId = null, isLocal = true, autoSync = false,
+                pendingEmoji = false, pendingName = false, role = "owner") else it
+        })
     }
 
     private suspend fun setConnected(code: String?, recordId: String) {
@@ -1425,140 +1707,335 @@ class ShopRepository @Inject constructor(
     }
 
     private fun connectToList(recordId: String) {
-        activeConnection = Any()
+        val connection = Any()
+        val origin = pb.baseUrl
+        activeConnection = connection
         stopGuest()
-        _sync.update { it.copy(connected = true, recordId = recordId) }
-        startRealtime(recordId)
         connectJob?.cancel()
-        connectJob = scope.launch {
-            runCatching {
-                listLock.withLock { ensureLegacyCatalogMutationsLocked(); restorePendingCatalogLocked() }
-                fetchAndMerge(recordId)
-                pushPending(recordId)
-                flushCatalogMutations()
-                loadListCustomData(recordId)
-            }.onFailure { Log.e(TAG, "connect failed", it); setMsg("Sync Error", MsgType.ERROR) }
-        }
-        startPresence(recordId)
-    }
-
-    private fun startRealtime(recordId: String) {
         realtimeJob?.cancel()
-        realtime.start(listOf("shopping_items/*", "list_categories/*", "list_items/*", "list_disabled_products/*", "list_disabled_categories/*", "shopping_lists/$recordId"))
-        realtimeJob = scope.launch { realtime.events.collect { handleRealtime(recordId, it) } }
-        // Poll fallback: realtime is primary (instant), but mobile SSE can drop
-        // silently — re-merge periodically so the list still syncs on its own.
-        memberPollJob?.cancel()
-        memberPollJob = scope.launch {
-            while (true) {
-                delay(25_000)
-                runCatching { fetchAndMerge(recordId); pushPending(recordId); itemQueue.flush(); flushCatalogMutations(); loadListCustomData(recordId) }
+        presenceJob?.cancel()
+        realtime.stop()
+        val wake = Channel<Unit>(Channel.CONFLATED)
+        requests = wake
+        lastMetaUpdate = 0
+        listDataRef = JsonObject(emptyMap())
+        reading = false
+        _refreshing.value = false
+        _sync.update { it.copy(connected = true, recordId = recordId, lastSync = 0,
+            transport = if (isNetworkAvailable()) Transport.CONNECTING else Transport.OFFLINE) }
+        fun current() = isActiveConnection(recordId, origin, connection)
+        connectJob = scope.launch {
+            listLock.withLock {
+                if (!current()) return@launch
+                ensureLegacyCatalogMutationsLocked()
+                restorePendingCatalogLocked()
+            }
+            var started = false
+            var cursor = ""
+            var failures = 0
+            // Only this loop advances the cursor. Manual refresh, resume, SSE
+            // reconnect and connectivity changes share one conflated channel.
+            while (current()) {
+                var interval = 60_000L
+                if (!isNetworkAvailable()) {
+                    _sync.update { it.copy(transport = Transport.OFFLINE) }
+                } else try {
+                    if (!started) {
+                        check(ensureGuestSession()) { "Session unavailable" }
+                        if (!current()) return@launch
+                        startRealtime(recordId, connection, wake)
+                        startPresence(recordId)
+                        started = true
+                        // Subscribe before reading to avoid missing a write in
+                        // the handshake gap. REST must also work without SSE.
+                        withTimeoutOrNull(600) { realtime.epoch.first { it > 0 } }
+                        wake.tryReceive()
+                    }
+                    if (!current()) return@launch
+                    cursor = fetchAndMerge(recordId, connection, cursor)
+                    if (!current()) return@launch
+                    val live = realtime.epoch.value > 0
+                    _sync.update { it.copy(lastSync = now(), msg = "", msgType = MsgType.SUCCESS,
+                        transport = if (!isNetworkAvailable()) Transport.OFFLINE else if (live) Transport.LIVE else Transport.POLLING) }
+                    failures = 0
+                    interval = if (live) 90_000L else 10_000L
+                    launchPendingWrites()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    if (!current()) return@launch
+                    showSyncFailure(e, retryWrite = false)
+                    if ((e as? PbException)?.status == 401) {
+                        confirmedToken = null
+                        started = false
+                    }
+                    if (_sync.value.transport == Transport.RETRYING) interval = minOf(60_000L, 1500L shl minOf(failures++, 6))
+                }
+                if (!current()) return@launch
+                _refreshing.value = false
+                if (foreground.value) withTimeoutOrNull(interval) { wake.receive() }
+                else wake.receive()
             }
         }
+    }
+
+    private fun showSyncFailure(e: Throwable, retryWrite: Boolean = true) {
+        val status = (e as? PbException)?.status ?: 0
+        val transport = when {
+            !isNetworkAvailable() -> Transport.OFFLINE
+            status == 0 || status >= 500 || status == 408 || status == 429 -> Transport.RETRYING
+            else -> Transport.ERROR
+        }
+        _sync.update { it.copy(transport = transport, msgType = MsgType.ERROR) }
+        if (retryWrite && transport == Transport.RETRYING && _sync.value.connected && retryWriteJob?.isActive != true) {
+            val channel = requests
+            retryWriteJob = scope.launch {
+                delay(if (status == 429) 5_200L else 3_000L)
+                if (foreground.value && requests === channel) channel.trySend(Unit)
+            }
+        }
+        Log.w(TAG, "Sync pending ($status)")
+    }
+
+    private fun startRealtime(recordId: String, connection: Any, wake: Channel<Unit>) {
+        realtimeJob?.cancel()
+        realtimeJob = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var catalogRefresh: Job? = null
+            launch(start = CoroutineStart.UNDISPATCHED) {
+                realtime.epoch.drop(1).collect { epoch ->
+                    if (activeConnection !== connection) return@collect
+                    if (epoch == 0L && _sync.value.transport == Transport.LIVE) {
+                        _sync.update { it.copy(transport = if (isNetworkAvailable()) Transport.POLLING else Transport.OFFLINE) }
+                    }
+                    if (epoch > 0 || foreground.value) wake.trySend(Unit)
+                }
+            }
+            // PocketBase emits a separate event for every row in a batch.
+            // Combine a short burst into one Room transaction and one widget
+            // refresh. Keep only the newest list metadata in the burst.
+            val queue = Channel<RealtimeEvent>(256)
+            launch(start = CoroutineStart.UNDISPATCHED) { realtime.events.collect { queue.send(it) } }
+            for (event in queue) {
+                if (activeConnection !== connection) break
+                delay(25)
+                val events = mutableListOf(event)
+                while (events.size < 256) events.add(queue.tryReceive().getOrNull() ?: break)
+                if (events.any { it.collection.startsWith("list_") && it.record["list"]?.jsonPrimitive?.contentOrNull == recordId }) {
+                    catalogRefresh?.cancel()
+                    catalogRefresh = launch { delay(180); wake.trySend(Unit) }
+                }
+                val updates = events.filter { it.collection == "shopping_items" }
+                val meta = events.lastOrNull { it.collection == "shopping_lists" }
+                if (updates.isEmpty() && meta == null) continue
+                try {
+                    listLock.withLock {
+                        if (activeConnection !== connection) return@withLock
+                        if (updates.isNotEmpty()) {
+                            val previous = items.value
+                            val changed = database.withTransaction {
+                                val deleted = itemDao.pendingDeleteIds(recordId).toSet()
+                                updates.mapNotNull { handleItemEvent(recordId, it, deleted) }
+                            }
+                            if (changed.isNotEmpty()) maybeNotify(previous, changed)
+                            if (changed.isNotEmpty() || updates.any { it.action == "delete" }) notifyWidgets()
+                            _sync.update { it.copy(lastSync = now()) }
+                        }
+                        if (meta != null) {
+                            val record = pb.json.decodeFromJsonElement(ListRecord.serializer(), meta.record)
+                            if (record.id == recordId && meta.action == "update") applyMetadataLocked(record)
+                            else wake.trySend(Unit)
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    wake.trySend(Unit)
+                }
+            }
+        }
+        realtime.start(recordId)
     }
 
     /** Manual / pull-to-refresh: re-pull the active list now. */
     fun refresh() = scope.launch {
         val token = guestToken()
         if (token != null) {
-            val origin = pb.baseUrl
-            val connection = activeConnection
             _refreshing.value = true
-            runCatching {
-                val snap = pb.publicSnapshot(token)
-                listLock.withLock {
-                if (activeConnection !== connection || guestToken() != token || pb.baseUrl != origin) return@withLock
-                _shareMode.value = snap.mode
-                quantitySupported.value = snap.quantitySupported
-                _listName.value = snap.list.name.ifBlank { null }
-                itemDao.replaceAll(snap.items.map {
-                    ItemEntity(it.id, it.name, it.checked, it.note, it.category.ifBlank { "other" }, true, 0, now(), false, it.addedBy, it.checkedBy, it.quantity)
-                })
-                notifyWidgets()
-                }
-            }
-            _refreshing.value = false
+            try { readPublicList(token, pb.baseUrl, activeConnection) }
+            finally { _refreshing.value = false }
             return@launch
         }
-        val recordId = _sync.value.recordId ?: return@launch
+        if (!pb.hasServer) return@launch
+        if (_sync.value.recordId == null) {
+            listLock.withLock { syncActiveListToServer() }
+            return@launch
+        }
+        if (!isNetworkAvailable()) {
+            _sync.update { it.copy(transport = Transport.OFFLINE) }
+            return@launch
+        }
         _refreshing.value = true
-        runCatching { fetchAndMerge(recordId); pushPending(recordId); itemQueue.flush(); flushCatalogMutations(); loadListCustomData(recordId) }
-        _refreshing.value = false
+        if (catalogSyncError.value != null) launch { retryPendingCatalog() }
+        itemQueue.flush()
+        requests.trySend(Unit)
     }
 
-    private suspend fun fetchAndMerge(recordId: String) {
+    private suspend fun fetchAndMerge(id: String, connection: Any, cursor: String): String {
         val origin = pb.baseUrl
-        val connection = activeConnection
-        val records = pb.getItems(recordId)
-        val listRecord = pb.getList(recordId)
+        val snapshot = listLock.withLock {
+            if (!isActiveConnection(id, origin, connection)) return cursor
+            pullDeletes.clear()
+            reading = true
+            itemDao.ids().toSet()
+        }
+        val changes = pb.getListChanges(id, cursor)
         listLock.withLock {
-        if (!isActiveConnection(recordId, origin, connection)) return
-        listDataRef = listRecord.data ?: JsonObject(emptyMap())
-        itemDao.mergeAll(recordId) { local, deletedIds ->
-            if (_sync.value.recordId != recordId || _isGuest.value) return@mergeAll local
-            reconcileItemSnapshot(local, records, deletedIds, syncMeta::hasPendingWrite, now())
+            if (!isActiveConnection(id, origin, connection)) return cursor
+            reading = false
+            applyMetadataLocked(changes.list)
+            if (changes.full || changes.items.isNotEmpty() || changes.deleted.isNotEmpty()) {
+                itemDao.mergeAll(id) { local, deletes ->
+                    reconcileItemSnapshot(local, changes.items, deletes + changes.deleted + pullDeletes,
+                        syncMeta::hasPendingWrite, now(), changes.full, snapshot)
+                }
+                notifyWidgets()
+            }
+            changes.catalog?.let { applyCatalogLocked(it) }
         }
-        listRecord.data?.get("listName")?.let { el ->
-            val name = if (el is JsonNull) null else el.jsonPrimitive.contentOrNull
-            _listName.value = name; prefs.setListName(name)
+        return changes.cursor
+    }
+
+    private suspend fun applyCatalogLocked(catalog: ListCatalog) {
+        database.withTransaction {
+            categoryDao.replaceAll(
+                catalog.categories.map { CustomCategoryEntity(it.key, it.icon, it.name, it.id) },
+                catalog.products.map { CustomItemEntity(categoryKey = it.categoryKey, name = it.name, sourceId = it.id) },
+            )
+            disabledDao.replaceAll(catalog.disabledProducts.map { DisabledProductEntity(it.name) })
+            _disabledCategories.value = catalog.disabledCategories.map { it.key }.toSet()
+            restorePendingCatalogLocked()
         }
-        // Emoji is stored on the server (data.emoji) so it shows on every device.
-        val remoteEmoji = listRecord.data?.get("emoji")?.let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull }
-        val es = prefs.snapshot()
-        val localEmoji = es.lists.firstOrNull { it.recordId == recordId }?.emoji
-        if (!remoteEmoji.isNullOrBlank()) {
-            if (localEmoji != remoteEmoji) prefs.setLists(es.lists.map { if (it.recordId == recordId) it.copy(emoji = remoteEmoji) else it })
-        } else if (!localEmoji.isNullOrBlank() && localEmoji != "🛒") {
-            // Back-fill an emoji chosen before server-side emoji sync existed.
-            runCatching { listDataRef = pb.updateListData(recordId, JsonObject(listDataRef + mapOf("emoji" to JsonPrimitive(localEmoji)))).data ?: listDataRef }
+    }
+
+    private suspend fun applyMetadataLocked(record: ListRecord) {
+        val version = SyncMeta.parsePbDate(record.updated)
+        if (version < lastMetaUpdate) return
+        lastMetaUpdate = version
+        listDataRef = record.data ?: JsonObject(emptyMap())
+        val s = prefs.snapshot()
+        val local = s.lists.firstOrNull { it.id == s.activeListId } ?: return
+        val name = when {
+            local.pendingName -> local.name
+            "listName" in listDataRef -> listDataRef["listName"]?.jsonPrimitive?.contentOrNull
+            record.name.isBlank() || record.name == "Shopping list" -> null
+            else -> record.name
         }
-        notifyWidgets()
+        val remoteEmoji = listDataRef["emoji"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+        val emoji = if (local.pendingEmoji) local.emoji else remoteEmoji ?: local.emoji
+        val code = record.inviteCode.ifBlank { _sync.value.code }
+        if (_listName.value != name || s.listName != name) {
+            _listName.value = name
+            prefs.setListName(name)
+        }
+        if (code != _sync.value.code || s.syncRecordId != record.id) {
+            _sync.update { it.copy(code = code) }
+            prefs.setSync(code, record.id)
+        }
+        val next = local.copy(name = name, emoji = emoji, recordId = record.id, isLocal = false, code = code,
+            pendingEmoji = local.pendingEmoji || (remoteEmoji == null && emoji != "🛒"))
+        if (local != next) prefs.setLists(s.lists.map { if (it.id == local.id) next else it })
+    }
+
+    private val metadataLock = Mutex()
+
+    private suspend fun pushMetadata(recordId: String, connection: Any): Unit = metadataLock.withLock {
+        val (local, data) = listLock.withLock {
+            if (activeConnection !== connection || _sync.value.lastSync == 0L) return
+            val state = prefs.snapshot()
+            val active = state.lists.firstOrNull { it.id == state.activeListId } ?: return
+            if (!active.pendingName && !active.pendingEmoji) return
+            active to buildJsonObject {
+                listDataRef.forEach { (key, value) -> put(key, value) }
+                if (active.pendingName) put("listName", active.name?.let(::JsonPrimitive) ?: JsonNull)
+                if (active.pendingEmoji) put("emoji", active.emoji)
+            }
+        }
+        val result = pb.updateListData(recordId, data)
+        listLock.withLock {
+            if (activeConnection !== connection) return
+            val s = prefs.snapshot()
+            prefs.setLists(s.lists.map {
+                if (it.id != local.id) it else it.copy(
+                    pendingName = it.pendingName && (!local.pendingName || local.name != it.name),
+                    pendingEmoji = it.pendingEmoji && (!local.pendingEmoji || local.emoji != it.emoji),
+                )
+            })
+            applyMetadataLocked(result)
         }
     }
 
     private suspend fun pushPending(recordId: String) {
         val origin = pb.baseUrl
         val connection = activeConnection
+        fun current() = isActiveConnection(recordId, origin, connection)
         val offline = listLock.withLock {
-            if (!isActiveConnection(recordId, origin, connection)) return
-            pendingDeleteDao.forList(recordId).forEach { itemQueue.enqueueDelete("shopping_items", it.id) }
-            val allItems = itemDao.getAll()
-            val blocked = allItems.filter { !canSyncQuantity(it.quantity, quantitySupported.value) }
-            blocked.filter { !it.id.startsWith("local_") && !it.dirty }.forEach { itemDao.upsert(it.copy(dirty = true)) }
-            if (blocked.isNotEmpty()) catalogSyncError.value = "QUANTITY_UNSUPPORTED"
-            val all = allItems.filter { canSyncQuantity(it.quantity, quantitySupported.value) }
-            all.filter { it.dirty && !it.id.startsWith("local_") }.forEach {
-                itemQueue.enqueueUpdate(
-                    "shopping_items", it.id,
-                    mapOf("name" to it.name, "category" to it.category, "checked" to it.checked, "note" to it.note, "in_list" to it.inList,
-                    "quantity" to it.quantity, "catalog_source_id" to it.sourceId, "catalog_source_kind" to it.sourceKind, "catalog_source_category" to it.sourceCategory),
-                )
+            if (!current() || !isNetworkAvailable()) return
+            val creating = syncMeta.pendingCreates.mapNotNull(::stableItemId).toSet()
+            for (row in pendingDeleteDao.forList(recordId)) {
+                if (row.id !in creating && !itemQueue.has("shopping_items", row.id)) itemQueue.enqueueDelete("shopping_items", row.id)
             }
-            all.filter { it.id.startsWith("local_") && syncMeta.pendingCreates.add(it.id) }
+            val creates = mutableListOf<ItemEntity>()
+            for (item in itemDao.getAll()) {
+                if (!canSyncQuantity(item.quantity, quantitySupported.value)) {
+                    catalogSyncError.value = "QUANTITY_UNSUPPORTED"
+                } else if (item.id.startsWith("local_")) {
+                    if (syncMeta.pendingCreates.add(item.id)) creates.add(item)
+                } else if (item.dirty && item.id !in batchIds && !itemQueue.has("shopping_items", item.id)) {
+                    itemQueue.enqueueUpdate("shopping_items", item.id, item.pendingPatch())
+                }
+            }
+            creates
         }
         if (offline.isEmpty()) return
+        fun body(item: ItemEntity) = createBody(recordId, item.name, item.category, item.checked, item.note,
+            item.inList, item.id, item.quantity, item.sourceId, item.sourceKind, item.sourceCategory)
+        suspend fun confirm(item: ItemEntity, record: ItemRecord) {
+            check(record.externalId == item.id && record.list == recordId)
+            listLock.withLock { if (current()) swapTempId(item.id, record) }
+        }
         try {
-            if (!isActiveConnection(recordId, origin, connection)) return
-            if (offline.size > 1) {
-                val bodies = offline.map { createBody(recordId, it.name, it.category, it.checked, it.note, it.inList, it.id, it.quantity, it.sourceId, it.sourceKind, it.sourceCategory) }
-                val results = runCatching { pb.batchCreateItems(bodies) }.getOrNull()
-                if (!isActiveConnection(recordId, origin, connection)) return
-                if (results != null && results.size == offline.size) {
-                    results.forEachIndexed { i, rec -> swapTempId(offline[i].id, rec) }
-                } else {
-                    offline.forEach { item ->
-                        if (!isActiveConnection(recordId, origin, connection)) return
-                        runCatching {
-                            val rec = pb.createItem(createBody(recordId, item.name, item.category, item.checked, item.note, item.inList, item.id, item.quantity, item.sourceId, item.sourceKind, item.sourceCategory))
-                            if (isActiveConnection(recordId, origin, connection)) swapTempId(item.id, rec)
+            for (group in offline.chunked(pb.createBatchSize)) {
+                if (!current()) return
+                if (group.size > 1) {
+                    val results = try { pb.batchCreateItems(group.map(::body)) }
+                    catch (e: PbException) {
+                        if (e.status !in listOf(400, 404, 405, 409, 413)) throw e
+                        null // older servers without batch support
+                    }
+                    if (results != null) {
+                        check(results.size == group.size)
+                        listLock.withLock {
+                            if (!current()) return
+                            database.withTransaction {
+                                results.forEachIndexed { index, record ->
+                                    check(record.externalId == group[index].id && record.list == recordId)
+                                    swapTempId(group[index].id, record)
+                                }
+                            }
                         }
+                        continue
                     }
                 }
-            } else {
-                val item = offline[0]
-                runCatching {
-                    val rec = pb.createItem(createBody(recordId, item.name, item.category, item.checked, item.note, item.inList, item.id, item.quantity, item.sourceId, item.sourceKind, item.sourceCategory))
-                    if (isActiveConnection(recordId, origin, connection)) swapTempId(item.id, rec)
+                for (item in group) {
+                    if (!current()) return
+                    try { confirm(item, pb.createItem(body(item))) }
+                    catch (e: PbException) {
+                        // A previous response may have been lost. The stable
+                        // id allows recovery without a second purchase.
+                        val id = stableItemId(item.id)
+                        if (id == null || e.status !in listOf(400, 409)) throw e
+                        val prior = pb.getItem(id)
+                        if (!current() || prior.externalId != item.id || prior.list != recordId) throw e
+                        confirm(item, prior)
+                    }
                 }
             }
         } finally {
@@ -1566,107 +2043,24 @@ class ShopRepository @Inject constructor(
         }
     }
 
-    private suspend fun loadListCustomData(recordId: String) {
-        val origin = pb.baseUrl
-        val connection = activeConnection
-        runCatching {
-            val cats = pb.getListCategories(recordId)
-            val its = pb.getListItems(recordId)
-            listLock.withLock {
-                if (!isActiveConnection(recordId, origin, connection)) return@withLock
-                categoryDao.replaceAll(cats.map { CustomCategoryEntity(it.key, it.icon, it.name, it.id) }, its.map { CustomItemEntity(categoryKey = it.categoryKey, name = it.name, sourceId = it.id) })
-                restorePendingCatalogLocked()
-            }
+    private suspend fun handleItemEvent(recordId: String, e: RealtimeEvent, deleted: Set<String>): ShopItem? {
+        val record = pb.json.decodeFromJsonElement(ItemRecord.serializer(), e.record)
+        if (record.list != recordId) return null
+        if (e.action == "delete") {
+            if (reading) pullDeletes.add(record.id)
+            itemDao.deleteById(record.id)
+            return null
         }
-        if (isActiveConnection(recordId, origin, connection)) loadListDisabled(recordId)
-    }
-
-    // ---- Realtime handling (ported from useListSync.ts) ----
-
-    private suspend fun handleRealtime(recordId: String, e: RealtimeEvent) {
-      listLock.withLock {
-        if (_sync.value.recordId != recordId || _isGuest.value) return
-        when (e.collection) {
-            "shopping_items" -> handleItemEvent(recordId, e)
-            "list_categories" -> {
-                val rec = pb.json.decodeFromJsonElement(com.bor_devs.shoplist.data.remote.CategoryRecord.serializer(), e.record)
-                if (rec.list != recordId) return
-                when (e.action) {
-                    "create", "update" -> categoryDao.upsertCategory(CustomCategoryEntity(rec.key, rec.icon, rec.name, rec.id))
-                    "delete" -> categoryDao.deleteCategory(rec.key)
-                }
-            }
-            "list_items" -> {
-                val rec = pb.json.decodeFromJsonElement(com.bor_devs.shoplist.data.remote.ListItemRecord.serializer(), e.record)
-                if (rec.list != recordId) return
-                when (e.action) {
-                    "create", "update" -> addCustomItemLocal(rec.categoryKey, rec.name, rec.id)
-                    "delete" -> categoryDao.deleteItemByName(rec.categoryKey, rec.name)
-                }
-            }
-            "list_disabled_products" -> {
-                val rec = pb.json.decodeFromJsonElement(com.bor_devs.shoplist.data.remote.DisabledProductRecord.serializer(), e.record)
-                if (rec.list != recordId) return
-                when (e.action) {
-                    "create" -> disabledDao.insert(DisabledProductEntity(rec.name))
-                    "delete" -> disabledDao.deleteByName(rec.name)
-                }
-            }
-            "list_disabled_categories" -> {
-                val rec = pb.json.decodeFromJsonElement(com.bor_devs.shoplist.data.remote.DisabledCategoryRecord.serializer(), e.record)
-                if (rec.list != recordId) return
-                when (e.action) {
-                    "create" -> _disabledCategories.update { it + rec.key }
-                    "delete" -> _disabledCategories.update { it - rec.key }
-                }
-            }
-            "shopping_lists" -> {
-                val rec = pb.json.decodeFromJsonElement(com.bor_devs.shoplist.data.remote.ListRecord.serializer(), e.record)
-                if (rec.id != recordId || e.action != "update") return
-                val data = rec.data ?: return
-                listDataRef = data
-                data["listName"]?.let { el ->
-                    val name = if (el is JsonNull) null else el.jsonPrimitive.contentOrNull
-                    _listName.value = name; prefs.setListName(name)
-                }
-            }
+        if (record.id in deleted) return null
+        if (record.externalId.startsWith("local_") && itemDao.getById(record.externalId) != null) {
+            swapTempId(record.externalId, record)
+            return null
         }
-        if (e.collection != "shopping_items") restorePendingCatalogLocked()
-      }
-    }
-
-    private suspend fun handleItemEvent(recordId: String, e: RealtimeEvent) {
-        val rec = pb.json.decodeFromJsonElement(ItemRecord.serializer(), e.record)
-        if (rec.list != recordId) return
-        if (e.action != "delete" && rec.id in itemDao.pendingDeleteIds(recordId)) return
-        when (e.action) {
-            "create" -> {
-                val ext = rec.externalId
-                if (ext in syncMeta.pendingCreates) return // create response reconciles later local edits
-                if (ext.isNotBlank() && itemDao.getById(ext) != null) {
-                    swapTempId(ext, rec)
-                    notifyWidgets()
-                    return
-                }
-                if (itemDao.getById(rec.id) == null) {
-                    val prev = items.value
-                    val entity = rec.toEntity(null)
-                    itemDao.upsert(entity)
-                    maybeNotify(prev, listOf(entity.toDomain()))
-                    notifyWidgets()
-                }
-            }
-            "update" -> {
-                val prev = items.value
-                val updated = itemDao.updateById(rec.id) { current ->
-                    if (current.dirty || syncMeta.shouldSkipRemoteUpdate(rec.id, rec.updated, current.serverUpdated)) current
-                    else rec.toEntity(current)
-                } ?: return
-                maybeNotify(prev, listOf(updated.toDomain()))
-                notifyWidgets()
-            }
-            "delete" -> { itemDao.deleteById(rec.id); notifyWidgets() }
-        }
+        val local = itemDao.getById(record.id)
+        val next = mergeItemRecord(record, local, syncMeta.hasPendingWrite(record.id), now())
+        if (local == next) return null
+        itemDao.upsert(next)
+        return if (local?.dirty != true) next.toDomain() else null
     }
 
     private fun maybeNotify(prev: List<ShopItem>, changed: List<ShopItem>) {
@@ -1682,32 +2076,51 @@ class ShopRepository @Inject constructor(
 
     private fun startPresence(recordId: String) {
         presenceJob?.cancel()
+        val connection = activeConnection
         presenceJob = scope.launch {
-            while (true) {
-                val code = _sync.value.code
-                val uid = sessionUserId
-                if (uid != null && code != null) {
-                    runCatching { pb.request("PATCH", "/api/collections/users/records/$uid", buildJsonObject { put("current_list", code) }) }
-                    runCatching { _activeUsers.value = pb.presence(recordId).map { PresenceUser(it.id, it.username, it.lastActiveAt) } }
+            var last = 0L
+            foreground.collectLatest { visible ->
+                if (!visible) return@collectLatest
+                while (activeConnection === connection) {
+                    val uid = sessionUserId
+                    if (uid != null && isNetworkAvailable() && now() - last > 10_000) {
+                        try {
+                            val users = pb.presence(recordId, uid, _sync.value.code)
+                            if (activeConnection !== connection) return@collectLatest
+                            last = now()
+                            _activeUsers.value = users.filter { it.id != uid }.map { PresenceUser(it.id, it.username, it.lastActiveAt) }
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                        }
+                    }
+                    delay(40_000)
                 }
-                delay(20_000)
             }
         }
     }
 
     // ---- Auth ----
 
-    suspend fun claimAccount(email: String, password: String): Boolean = runCatching {
-        val auth = pb.claimAccount(email, password)
-        pb.setToken(auth.token); sessionUserId = auth.record.id; persistAuth(auth); true
-    }.getOrDefault(false)
+    suspend fun claimAccount(email: String, password: String): Boolean = authLock.withLock {
+        runCatching {
+            val auth = pb.claimAccount(email, password)
+            pb.setToken(auth.token)
+            sessionUserId = auth.record.id
+            persistAuth(auth)
+            true
+        }.getOrDefault(false)
+    }
 
-    suspend fun login(email: String, password: String): Boolean = runCatching {
-        val auth = pb.authWithPassword(email, password)
-        pb.setToken(auth.token); sessionUserId = auth.record.id; persistAuth(auth); true
-    }.getOrDefault(false)
+    suspend fun login(email: String, password: String): Boolean = authLock.withLock {
+        runCatching {
+            val auth = pb.authWithPassword(email, password)
+            pb.setToken(auth.token)
+            sessionUserId = auth.record.id
+            persistAuth(auth)
+            true
+        }.getOrDefault(false)
+    }
 
-    /** After login, connect to the user's first remembered list (recover). */
     /**
      * Pull every list this account is a member of into the local multi-list set,
      * so a list shared with you (e.g. added as admin by email) shows up without a
@@ -1718,6 +2131,7 @@ class ShopRepository @Inject constructor(
         val uid = sessionUserId ?: return
         val origin = pb.baseUrl
         val members = runCatching { pb.getMyListMemberships(uid) }.getOrNull() ?: return
+        lastMembershipRead = now()
         if (members.isEmpty()) return
         listLock.withLock {
         if (sessionUserId != uid || pb.baseUrl != origin) return
@@ -1828,9 +2242,10 @@ class ShopRepository @Inject constructor(
         authLock.withLock {
             if (clean != pb.baseUrl && pb.baseUrl.isNotBlank()) detachServer()
             pb.setBaseUrl(clean)
-            serverCatalog.value = prefs.snapshot().catalogSnapshots[clean].orEmpty()
+            val state = prefs.snapshot()
+            serverCatalog.value = state.catalogSnapshots[clean].orEmpty()
+            quantitySupported.value = clean.isBlank() || state.quantityCapabilities[clean] == true
             if (clean.isNotBlank()) {
-                val state = prefs.snapshot()
                 state.lists.forEach { list ->
                     catalogMutationDao.forList("", list.id).filter { it.remoteListId.isBlank() }.forEach { row ->
                         catalogMutationDao.upsert(row.copy(origin = clean, principalId = ""))
@@ -1842,8 +2257,8 @@ class ShopRepository @Inject constructor(
             prefs.setWizardDone(true)
         }
         if (clean.isNotBlank()) {
-            ensureGuestSession()
-            loadCatalog()
+            scope.launch { if (clean == pb.baseUrl) loadCatalog() }
+            scope.launch { if (clean == pb.baseUrl) ensureGuestSession() }
             syncActiveListToServer()
         }
       }
@@ -1873,10 +2288,10 @@ class ShopRepository @Inject constructor(
         _sync.update { it.copy(syncHistory = emptyList()) }
         val s = prefs.snapshot()
         itemDao.replaceAll(itemDao.getAll().map {
-            it.copy(id = "local_" + UUID.randomUUID(), serverUpdated = 0, dirty = false, sourceId = "", sourceKind = "", sourceCategory = "")
+            it.copy(id = "local_" + UUID.randomUUID(), serverUpdated = 0, dirty = false, sourceId = "", sourceKind = "", sourceCategory = "", pendingFields = "", externalId = "")
         })
         prefs.setListCaches(s.listCaches.mapValues { (_, items) -> items.map {
-            it.copy(id = "local_" + UUID.randomUUID(), serverUpdated = 0, dirty = false, sourceId = "", sourceKind = "", sourceCategory = "")
+            it.copy(id = "local_" + UUID.randomUUID(), serverUpdated = 0, dirty = false, sourceId = "", sourceKind = "", sourceCategory = "", pendingFields = "", externalId = "")
         } })
         prefs.setLists(s.lists.map { it.copy(code = null, recordId = null, isLocal = true, role = "owner") })
         categoryDao.replaceAll(categoryDao.getCategories().map { it.copy(sourceId = "") }, categoryDao.getItems().map { it.copy(sourceId = "") })
@@ -1890,45 +2305,28 @@ class ShopRepository @Inject constructor(
 
     // ---- Helpers ----
 
-    private suspend fun markDirty(id: String) {
-        itemDao.updateById(id) { it.copy(dirty = true) }
-    }
-
-    private suspend fun pushFieldUpdate(item: ItemEntity, body: Map<String, Any?>) {
-        if (item.id.startsWith("local_")) return
-        markDirty(item.id)
+    private fun pushFieldUpdate(item: ItemEntity, body: Map<String, Any?>) {
+        if (item.id.startsWith("local_") || item.id in batchIds || body.isEmpty()) return
         if (!canSyncQuantity(item.quantity, quantitySupported.value)) { catalogSyncError.value = "QUANTITY_UNSUPPORTED"; return }
-        if (_sync.value.connected) itemQueue.enqueueUpdate("shopping_items", item.id, body)
+        if (_sync.value.connected && isNetworkAvailable()) itemQueue.enqueueUpdate("shopping_items", item.id, body)
     }
 
+    /** Caller holds listLock. Missing local data alone is never permission
+     * to delete an item, e.g. after a list switch during a slow response. */
     private suspend fun swapTempId(tempId: String, record: ItemRecord) {
-        var acknowledged: ItemEntity? = null
-        var deleteRemote = false
-        itemDao.mergeAll(record.list) { all, _ ->
-            if (_sync.value.recordId != record.list || _isGuest.value) return@mergeAll all
-            val temp = all.firstOrNull { it.id == tempId }
-            val realExists = all.any { it.id == record.id }
-            when {
-                temp == null -> { deleteRemote = !realExists; all }
-                realExists -> all.filterNot { it.id == tempId }
-                else -> {
-                    val reconciled = reconcileCreatedItem(temp, record)
-                    acknowledged = reconciled
-                    all.filterNot { it.id == tempId } + reconciled
-                }
-            }
-        }
-        if (deleteRemote) {
-            pendingDeleteDao.upsert(PendingItemDeleteEntity(record.id, record.list))
+        if (_sync.value.recordId != record.list || _isGuest.value || record.externalId != tempId) return
+        if (record.id in itemDao.pendingDeleteIds(record.list)) {
             itemQueue.enqueueDelete("shopping_items", record.id)
+            return
         }
-        acknowledged?.takeIf { it.dirty }?.let { item ->
-            pushFieldUpdate(item, mapOf(
-                "name" to item.name, "category" to item.category,
-                "checked" to item.checked, "note" to item.note, "in_list" to item.inList,
-                "quantity" to item.quantity, "catalog_source_id" to item.sourceId, "catalog_source_kind" to item.sourceKind, "catalog_source_category" to item.sourceCategory,
-            ))
+        val merged = database.withTransaction {
+            val temp = itemDao.getById(tempId) ?: return@withTransaction null
+            val existing = itemDao.getById(record.id)
+            itemDao.deleteById(tempId)
+            if (existing != null) return@withTransaction null
+            reconcileCreatedItem(temp, record).also { itemDao.upsert(it) }
         }
+        if (merged != null && merged.dirty) pushFieldUpdate(merged, merged.pendingPatch())
     }
 
     private suspend fun addCustomItemLocal(categoryKey: String, name: String, sourceId: String = "") {
@@ -1966,22 +2364,15 @@ class ShopRepository @Inject constructor(
         return prim.content.equals("true", ignoreCase = true) || prim.content == "1"
     }
 
-    private fun ItemEntity.toCached() = CachedItem(id, name, checked, note, category, inList, serverUpdated, updatedAt, dirty, addedBy, checkedBy, quantity, sourceId, sourceKind, sourceCategory)
-    private fun CachedItem.toEntity() = ItemEntity(id, name, checked, note, category, inList, serverUpdated, updatedAt, dirty, addedBy, checkedBy, quantity, sourceId, sourceKind, sourceCategory)
-
-    private fun ItemRecord.toEntity(local: ItemEntity?): ItemEntity = ItemEntity(
-        id = id, name = name, checked = checked, note = note,
-        category = category.ifBlank { "other" }, inList = inList,
-        serverUpdated = SyncMeta.parsePbDate(updated), updatedAt = local?.updatedAt ?: now(), dirty = false,
-        addedBy = addedBy, checkedBy = checkedBy, quantity = quantity ?: local?.quantity.orEmpty(),
-        sourceId = sourceId ?: local?.sourceId.orEmpty(), sourceKind = sourceKind ?: local?.sourceKind.orEmpty(), sourceCategory = sourceCategory ?: local?.sourceCategory.orEmpty(),
-    )
+    private fun ItemEntity.toCached() = CachedItem(id, name, checked, note, category, inList, serverUpdated, updatedAt, dirty, addedBy, checkedBy, quantity, sourceId, sourceKind, sourceCategory, pendingFields, externalId)
+    private fun CachedItem.toEntity() = ItemEntity(id, name, checked, note, category, inList, serverUpdated, updatedAt, dirty, addedBy, checkedBy, quantity, sourceId, sourceKind, sourceCategory, pendingFields, externalId)
 
     /** This user's display name for public-link attribution ("" → server uses "External"). */
     private fun myName(): String = settingsCache?.auth?.username?.takeIf { it.isNotBlank() } ?: ""
 
     private fun createBody(recordId: String, name: String, category: String, checked: Boolean, note: String, inList: Boolean, externalId: String, quantity: String = "", sourceId: String = "", sourceKind: String = "", sourceCategory: String = ""): JsonObject =
         buildJsonObject {
+            stableItemId(externalId)?.let { put("id", it) }
             put("list", recordId); put("name", name); put("category", category)
             put("checked", checked); put("note", note); put("in_list", inList); put("external_id", externalId)
             if (quantitySupported.value) put("quantity", quantity); put("catalog_source_id", sourceId); put("catalog_source_kind", sourceKind); put("catalog_source_category", sourceCategory)
@@ -2019,11 +2410,6 @@ class ShopRepository @Inject constructor(
         }
         return map
     }
-
-    data class JoinInfo(
-        val recordId: String, val name: String, val code: String, val hasLocalItems: Boolean,
-        val sourceListId: String, val serverUrl: String,
-    )
 
     @kotlinx.serialization.Serializable
     private data class BackupData(val listName: String?, val items: List<BackupItem>)

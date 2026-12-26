@@ -1,0 +1,15 @@
+<resources>
+    <string name="open_phone">Obre Haul al mòbil vinculat.</string>
+    <string name="connecting">Connectant amb el mòbil…</string>
+    <string name="offline">Mòbil desconnectat</string>
+    <string name="not_confirmed">El mòbil no ha confirmat el canvi</string>
+    <string name="retry">Torna-ho a provar</string>
+    <string name="refresh">Actualitza</string>
+    <string name="empty">La llista és buida</string>
+    <string name="done">Tot comprat</string>
+    <string name="bought">Comprats</string>
+    <string name="pending">Enviant…</string>
+    <string name="read_only">Només lectura</string>
+    <string name="uncheck">Torna a la llista</string>
+    <string name="check">Marca com a comprat</string>
+</resources>

@@ -8,7 +8,7 @@ plugins {
 }
 
 // Keep in sync with :app (same semantic version).
-val appVersionName = "1.13.0"
+val appVersionName = "1.14.0"
 val appVersionCode = appVersionName.split(".").let { (maj, min, patch) ->
     maj.toInt() * 10000 + min.toInt() * 100 + patch.toInt()
 }
@@ -22,6 +22,7 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.bor_devs.shoplist.wear"
     compileSdk = 35
+    sourceSets["main"].java.srcDir("../shared/src/main/kotlin")
 
     defaultConfig {
         applicationId = "com.bor_devs.shoplist"
@@ -80,4 +81,5 @@ dependencies {
 
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.serialization.json)
+    testImplementation(libs.junit)
 }

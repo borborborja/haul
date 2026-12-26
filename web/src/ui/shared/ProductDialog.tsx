@@ -27,13 +27,14 @@ export default function ProductDialog() {
     const items = useShopStore((s) => s.items);
     const listId = useShopStore((s) => s.activeListId);
     const inputRef = useRef<HTMLInputElement>(null);
+    const initial = useRef(editor).current;
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState('');
     const [results, setResults] = useState<BulkResult[]>([]);
     const edit = (value: Partial<EditorState>) => flow.setEditor({ ...editor, ...value });
-    const original = useShopStore.getState().items.find((item) => item.id === editor.itemId);
+    const original = items.find((item) => item.id === editor.itemId || !!editor.itemId && item.externalId === editor.itemId);
     const source = original ? original.catalogSourceKind || useShopStore.getState().getCatalogSource(original.name, original.category) : 'none';
-    const supportsQuantity = !remoteListId || quantitySupported === true;
+    const supportsQuantity = !remoteListId || quantitySupported !== false;
     const save = async (another: boolean) => {
         if (busy) return;
         const names = editor.bulk ? editor.bulkNames.split(/\r?\n/).map((name) => name.trim()).filter(Boolean) : [editor.name.trim()];
@@ -48,7 +49,14 @@ export default function ProductDialog() {
                 if (seen.has(normalized)) { outcomes.push({ name, result: { status: 'exists' } }); continue; }
                 seen.add(normalized);
                 const draft: ProductDraft = { name, category: editor.category, note: editor.bulk ? '' : editor.note.trim(), addToList: editor.addToList, quantity: editor.bulk ? '' : supportsQuantity ? editor.quantity.trim() : original?.quantity || '' };
-                const result = await flow.saveProduct(draft, editor.itemId, editor.updateCatalog);
+                if (original && editor.mode === 'edit') {
+                    // Preserve fields edited elsewhere while this dialog was open.
+                    if (editor.name === initial.name) draft.name = original.name;
+                    if (editor.category === initial.category) draft.category = original.category;
+                    if (editor.quantity === initial.quantity) draft.quantity = original.quantity;
+                    if (editor.note === initial.note) draft.note = original.note;
+                }
+                const result = await flow.saveProduct(draft, original?.id || editor.itemId, editor.updateCatalog);
                 outcomes.push({ name, result });
             }
             if (editor.bulk) {
@@ -69,7 +77,7 @@ export default function ProductDialog() {
     const currentResult = (result: ProductSaveResult): ProductSaveResult => {
         if (result.status !== 'pending') return result;
         const entry = result.catalogId ? catalogEntries.find((value) => value.listId === listId && value.collection === 'list_items' && (value.id === result.catalogId || value.remoteId === result.catalogId)) : undefined;
-        const item = items.find((value) => value.id === result.itemId);
+        const item = items.find((value) => value.id === result.itemId || value.externalId === result.itemId);
         if (entry && entry.revision > entry.acknowledged && entry.blocked) return { ...result, status: 'error', error: entry.error };
         const pending = entry && entry.revision > entry.acknowledged || remoteListId && item && (item.id.startsWith('local_') || item.dirty);
         return { ...result, status: pending ? 'pending' : 'saved' };

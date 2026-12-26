@@ -72,6 +72,7 @@ func recordHistory(app core.App, auth *core.Record, ip, listId, action, detail s
 	}
 
 	if list, err := app.FindRecordById("shopping_lists", listId); err == nil {
+		list.IgnoreUnchangedFields(true)
 		list.Set("last_edited_by", userId)
 		list.Set("last_editor", label)
 		_ = app.Save(list) // bumps `updated`
@@ -79,6 +80,7 @@ func recordHistory(app core.App, auth *core.Record, ip, listId, action, detail s
 
 	if userId != "" && ip != "" {
 		if u, err := app.FindRecordById("users", userId); err == nil {
+			u.IgnoreUnchangedFields(true)
 			u.Set("last_ip", ip)
 			_ = app.Save(u)
 		}
@@ -98,6 +100,8 @@ func registerLastEditor(app core.App) {
 		return nil
 	})
 	app.OnRecordUpdateRequest("shopping_items").BindFunc(func(e *core.RecordRequestEvent) error {
+		// Concurrent check-offs must not roll back an unrelated quantity or note.
+		e.Record.IgnoreUnchangedFields(true)
 		nowChecked := e.Record.GetBool("checked")
 		wasChecked := e.Record.Original().GetBool("checked")
 		if nowChecked && !wasChecked {

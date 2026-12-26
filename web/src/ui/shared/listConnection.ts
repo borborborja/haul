@@ -1,7 +1,7 @@
+import { localId } from '../../lib/localId';
 import type { RecordModel } from 'pocketbase';
 import { pb } from '../../lib/pocketbase';
-import { parsePbDate } from '../../lib/syncMeta';
-import { hasPendingWrite } from '../../lib/syncMeta';
+import { parsePbDate, hasPendingWrite } from '../../lib/syncMeta';
 import { useShopStore } from '../../store/shopStore';
 import type { Categories, ShopItem } from '../../types';
 
@@ -28,10 +28,47 @@ export const isConnectionCurrent = (scope: ConnectionScope): boolean => {
     return state.activeListId === scope.listId && state.sync.recordId === scope.recordId && pb === scope.client;
 };
 
+/** Only accept links from the configured instance. A code is private to its server. */
+export function invitationCode(input: string, base: string): string | null {
+    let code = input.trim();
+    if (/^https?:\/\//i.test(code)) {
+        try {
+            const link = new URL(code);
+            const server = new URL(base);
+            if (link.origin !== server.origin || link.pathname.replace(/\/+$/, '') !== server.pathname.replace(/\/+$/, '')) return null;
+            code = link.searchParams.get('c') || link.searchParams.get('code') || '';
+        } catch { return null; }
+    }
+    const normalized = code.toUpperCase().replace(/[\s-]/g, '');
+    return /^[A-Z0-9]{10}$/.test(normalized) ? normalized : null;
+}
+
+// A code grants access to a distinct list, never permission to upload the
+// source list to it. Reuse an existing entry including its local outbox.
+export function openInvitation(scope: ConnectionScope, id: string, code: string, name: string) {
+    if (!isConnectionCurrent(scope)) return false;
+    const source = useShopStore.getState();
+    const existing = source.lists.find(l => l.recordId === id);
+    if (existing) source.switchList(existing.id);
+    else {
+        const pristine = !source.sync.recordId && !source.listName && source.activeListId === 'default' &&
+            !source.items.length && !source.deletedItemIds.length &&
+            !source.catalogEntries.some(e => e.listId === source.activeListId && !e.remoteListId);
+        if (!pristine) source.createList(name || null);
+        else source.setListName(name || null);
+    }
+    const target = useShopStore.getState();
+    target.setSyncState({ connected: true, transport: 'connecting', recordId: id, code, lastSync: null });
+    target.addToSyncHistory(code);
+    localStorage.setItem('shopListSyncCode', code);
+    if (scope.recordId === id) window.dispatchEvent(new Event('haul:sync'));
+    return true;
+}
+
 export function disconnectList(): void {
     const state = useShopStore.getState();
     useShopStore.setState({ lists: state.lists.map(l => l.id === state.activeListId ? { ...l, autoSync: false } : l) });
-    state.setSyncState({ connected: false, code: null, recordId: null, msg: '' });
+    state.setSyncState({ connected: false, code: null, recordId: null, msg: '', transport: undefined, lastSync: null });
     state.registerActiveListSync({ code: null, recordId: null });
     localStorage.removeItem('shopListSyncCode');
 }
@@ -66,7 +103,7 @@ export function mergeConnectionItems(local: ShopItem[], remote: ShopItem[], pres
             ...i,
             // A record from a different list cannot be updated in place. Give
             // the copy a local id so the normal queue creates it in its new list.
-            id: preserveLocalIds && i.id.startsWith('local_') ? i.id : `local_${crypto.randomUUID()}`,
+            id: preserveLocalIds && i.id.startsWith('local_') ? i.id : `local_${localId()}`,
             serverUpdated: undefined,
             dirty: false,
         })),

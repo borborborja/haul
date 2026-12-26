@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Check, X } from 'lucide-react';
 import { useShopStore } from '../../store/shopStore';
 import type { ProductDraft, ProductSaveResult } from '../../types';
+import { actions } from '../../data/actions';
 import { tt } from '../../data/i18n';
 import { localized } from './model';
 import ProductDialog from './ProductDialog';
@@ -30,6 +31,11 @@ export function ProductFlowProvider({ children }: { children: ReactNode }) {
     const visibleKeys = Object.keys(categories).filter((cat) => !hidden.includes(cat));
     const activeBand = visibleKeys.includes(state.activeBand) ? state.activeBand : visibleKeys[0] || '';
     useEffect(() => { setNotice(null); }, [key]);
+    useEffect(() => {
+        if (!notice || notice.error || state.editor || state.categoryOpen) return;
+        const timer = setTimeout(() => setNotice(null), notice.undo ? 6000 : 2800);
+        return () => clearTimeout(timer);
+    }, [notice, state.editor, state.categoryOpen]);
     const current = () => {
         const s = useShopStore.getState();
         return `${s.serverUrl}\u0000${s.activeListId}` === key;
@@ -46,9 +52,31 @@ export function ProductFlowProvider({ children }: { children: ReactNode }) {
     const retrySync = async () => { await useShopStore.getState().retryCatalogChanges(); };
     const visibleNotice: Notice | null = syncStatus === 'error'
         ? { ...notice, message: productErrorMessage(syncError, t), error: true, retry: retrySync }
-        : notice ? { ...notice, message: notice.pendingSync && syncStatus === 'pending' ? t.pendingSync : notice.message }
-        : syncStatus === 'pending' ? { message: t.pendingSync, retry: retrySync } : null;
+        : notice && state.editor && notice.pendingSync && syncStatus === 'pending' ? { ...notice, message: t.pendingSync } : notice;
+    const addQuick = async (drafts: ProductDraft[]) => {
+        if (!current()) return false;
+        // A bare name reuses the saved quantity and note. The detail editor
+        // still passes explicit empty strings when the user clears either.
+        const { changes, error } = useShopStore.getState().createProducts(drafts.map(draft => ({
+            ...draft, quantity: draft.quantity || undefined, note: draft.note || undefined,
+        })));
+        if (error) {
+            setNotice({ message: productErrorMessage(error, t), error: true });
+            return false;
+        }
+        if (!changes.length) { setNotice({ message: t.alreadyInList }); return false; }
+        setNotice({
+            message: changes.length === 1 ? `${changes[0].after.name} · ${t.addedToList}` : actions(lang).addedCount.replace('{n}', String(changes.length)),
+            undo: async () => {
+                if (!current()) return;
+                useShopStore.getState().undoPurchases(changes);
+                setNotice(null);
+            },
+        });
+        return true;
+    };
     const flow: Flow = {
+        addQuick,
         ...state, activeBand, feedback: visibleNotice, dismissFeedback: () => setNotice(null),
         setScreen: (screen) => patch({ screen }), setSettingsTab: (settingsTab) => patch({ settingsTab }),
         setCatalogOpen: (catalogOpen) => patch({ catalogOpen }), setActiveBand: (activeBand) => patch({ activeBand }), setSearch: (search) => patch({ search }),
@@ -60,8 +88,7 @@ export function ProductFlowProvider({ children }: { children: ReactNode }) {
             await useShopStore.getState().removeFromList(item.id);
             if (current()) setNotice({ message: `${item.name} · ${t.remove}`, undo: async () => {
                 if (!current()) return;
-                await useShopStore.getState().addBackToList(item.id);
-                if (item.checked) await useShopStore.getState().toggleCheck(item.id);
+                useShopStore.getState().undoPurchases([{ before: item, after: { ...item, inList: false, checked: false } }]);
                 setNotice({ message: t.addedToList });
             } });
         },
@@ -69,10 +96,7 @@ export function ProductFlowProvider({ children }: { children: ReactNode }) {
         addExisting: async (name, category) => {
             const existing = useShopStore.getState().items.find((item) => normalizeProductSearch(item.name) === normalizeProductSearch(name) && item.inList !== false && !item.checked);
             if (existing) { setNotice({ message: t.alreadyInList }); return; }
-            const result = await saveProduct({ name, category, addToList: true });
-            if (result.status === 'error') {
-                if (current()) setNotice({ message: productErrorMessage(result.error, t), error: true, retry: async () => { await flow.addExisting(name, category); } });
-            } else { report(result, t.addedToList); patch({ search: '' }); }
+            if (await addQuick([{ name, category }])) patch({ search: '' });
         },
         hideProduct: async (item) => {
             await useShopStore.getState().deactivateProduct(item);

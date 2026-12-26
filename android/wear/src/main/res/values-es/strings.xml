@@ -1,0 +1,15 @@
+<resources>
+    <string name="open_phone">Abre Haul en el móvil vinculado.</string>
+    <string name="connecting">Conectando con el móvil…</string>
+    <string name="offline">Móvil sin conexión</string>
+    <string name="not_confirmed">El móvil no ha confirmado el cambio</string>
+    <string name="retry">Reintentar</string>
+    <string name="refresh">Actualizar</string>
+    <string name="empty">La lista está vacía</string>
+    <string name="done">Todo comprado</string>
+    <string name="bought">Comprados</string>
+    <string name="pending">Enviando…</string>
+    <string name="read_only">Solo lectura</string>
+    <string name="uncheck">Volver a la lista</string>
+    <string name="check">Marcar como comprado</string>
+</resources>

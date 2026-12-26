@@ -8,6 +8,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -22,6 +24,7 @@ import okhttp3.sse.EventSource
 import okhttp3.sse.EventSourceListener
 import okhttp3.sse.EventSources
 import java.util.concurrent.TimeUnit
+import java.net.URLEncoder
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -30,9 +33,8 @@ data class RealtimeEvent(val collection: String, val action: String, val record:
 /**
  * PocketBase realtime over SSE. Connects to /api/realtime, captures the
  * clientId from the PB_CONNECT event, then POSTs the subscription set. Record
- * events are parsed and routed by `record.collectionName` (client-side
- * filtering by list mirrors the web's defensive guard, so no fragile
- * server-side filter encoding is needed). Reconnects with backoff.
+ * events are filtered by active list on the server and checked again locally.
+ * A new positive epoch means the subscription is live and a catch-up is due.
  */
 @Singleton
 class PbRealtimeClient @Inject constructor(
@@ -47,6 +49,9 @@ class PbRealtimeClient @Inject constructor(
     private val _events = MutableSharedFlow<RealtimeEvent>(extraBufferCapacity = 64)
     val events: SharedFlow<RealtimeEvent> = _events
 
+    private val _epoch = MutableStateFlow(0L)
+    val epoch: StateFlow<Long> = _epoch
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var eventSource: EventSource? = null
     private var reconnectJob: Job? = null
@@ -57,14 +62,34 @@ class PbRealtimeClient @Inject constructor(
     @Volatile private var subscriptions: List<String> = emptyList()
     @Volatile private var running = false
 
-    fun start(subs: List<String>) {
+    @Synchronized
+    fun start(listId: String) {
         reconnectJob?.cancel()
-        subscriptions = subs
+        attempt = 0
+        val query = buildJsonObject { put("query", buildJsonObject { put("filter", "list = \"$listId\"") }) }
+        val suffix = "/*?options=" + URLEncoder.encode(query.toString(), "UTF-8").replace("+", "%20")
+        subscriptions = listOf("shopping_items", "list_categories", "list_items",
+            "list_disabled_products", "list_disabled_categories").map { it + suffix } + "shopping_lists/$listId"
         running = true
         connect()
     }
 
+    @Synchronized
+    fun networkChanged(online: Boolean) {
+        if (!running) return
+        reconnectJob?.cancel()
+        generation++
+        eventSource?.cancel()
+        _epoch.value = 0
+        if (online) {
+            attempt = 0
+            connect()
+        }
+    }
+
+    @Synchronized
     fun stop() {
+        _epoch.value = 0
         running = false
         generation++
         reconnectJob?.cancel()
@@ -73,47 +98,57 @@ class PbRealtimeClient @Inject constructor(
         clientId = null
     }
 
+    @Synchronized
     private fun connect() {
-        if (!running || !client.hasServer) return
+        val target = client.endpoint
+        if (!running || target.baseUrl.isBlank()) return
+        _epoch.value = 0
         val connection = ++generation
         eventSource?.cancel()
         val req = Request.Builder()
-            .url(client.baseUrl + "/api/realtime")
+            .url(target.baseUrl + "/api/realtime")
             .header("Accept", "text/event-stream")
-            .apply { client.token?.let { header("Authorization", it) } }
+            .apply { target.token?.let { header("Authorization", it) } }
             .build()
         eventSource = EventSources.createFactory(sseHttp).newEventSource(req, listener(connection))
     }
 
-    private fun scheduleReconnect() {
-        if (!running) return
+    @Synchronized
+    private fun scheduleReconnect(connection: Long) {
+        if (connection != generation || !running) return
+        val retry = ++generation
+        _epoch.value = 0
+        eventSource?.cancel()
         reconnectJob?.cancel()
         val backoff = minOf(30_000L, 1_000L * (1L shl minOf(attempt, 5)))
         attempt++
         reconnectJob = scope.launch {
             delay(backoff)
-            if (running) connect()
+            if (running && retry == generation) connect()
         }
     }
 
-    private fun submitSubscriptions() {
+    private fun submitSubscriptions(connection: Long) {
         val id = clientId ?: return
+        val subs = subscriptions
         scope.launch {
+            if (connection != generation || !running) return@launch
             runCatching {
                 client.request("POST", "/api/realtime", buildJsonObject {
                     put("clientId", id)
-                    put("subscriptions", buildJsonArray { subscriptions.forEach { add(JsonPrimitive(it)) } })
+                    put("subscriptions", buildJsonArray { subs.forEach { add(JsonPrimitive(it)) } })
                 })
-            }.onFailure { Log.w(TAG, "submitSubscriptions failed: ${it.message}") }
+                synchronized(this@PbRealtimeClient) {
+                    if (connection == generation && running) {
+                        attempt = 0
+                        _epoch.value = connection
+                    }
+                }
+            }.onFailure { scheduleReconnect(connection) }
         }
     }
 
     private fun listener(connection: Long) = object : EventSourceListener() {
-        override fun onOpen(eventSource: EventSource, response: okhttp3.Response) {
-            if (connection != generation || !running) return
-            attempt = 0
-        }
-
         override fun onEvent(eventSource: EventSource, id: String?, type: String?, data: String) {
             if (connection != generation || !running) return
             if (data.isBlank()) return
@@ -121,24 +156,26 @@ class PbRealtimeClient @Inject constructor(
                 if (type == "PB_CONNECT") {
                     val obj = client.json.parseToJsonElement(data).jsonObject
                     clientId = obj["clientId"]?.jsonPrimitive?.content
-                    submitSubscriptions()
+                    submitSubscriptions(connection)
                     return
                 }
                 val msg = client.json.decodeFromString(RealtimeMessage.serializer(), data)
                 val record = msg.record ?: return
                 val collection = record["collectionName"]?.jsonPrimitive?.content ?: return
-                _events.tryEmit(RealtimeEvent(collection, msg.action, record))
+                // If the consumer is saturated, a reconnect closes the gap
+                // with a delta rather than silently dropping a record.
+                if (!_events.tryEmit(RealtimeEvent(collection, msg.action, record))) scheduleReconnect(connection)
             } catch (e: Exception) {
                 Log.w(TAG, "Bad realtime event: ${e.message}")
             }
         }
 
         override fun onClosed(eventSource: EventSource) {
-            if (running && connection == generation) scheduleReconnect()
+            scheduleReconnect(connection)
         }
 
         override fun onFailure(eventSource: EventSource, t: Throwable?, response: okhttp3.Response?) {
-            if (running && connection == generation) scheduleReconnect()
+            scheduleReconnect(connection)
         }
     }
 

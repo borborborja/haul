@@ -22,6 +22,9 @@ data class ProductStrings(
     val alreadyInList: String = "Already in the list",
     val alreadyExists: String = "This product already exists in the catalog",
     val savedLocal: String = "Saved on this device",
+    val saved: String = "Saved",
+    val removed: String = "Removed from the list",
+    val missing: String = "This item was deleted on another device.",
     val pending: String = "Saved · waiting to sync",
     val synced: String = "Saved and synced",
     val failed: String = "Could not save. Your text is kept; try again.",
@@ -69,6 +72,7 @@ private val CA_PRODUCTS = ProductStrings(
     saveNext = "Desa i afegeix-ne un altre", pasteHint = "Enganxa diversos productes, un per línia. La categoria, la quantitat i les notes s'apliquen a tots.",
     createMany = "Crea els productes", added = "Afegit a la llista", alreadyInList = "Ja és a la llista",
     alreadyExists = "Aquest producte ja existeix al catàleg", savedLocal = "Desat en aquest dispositiu",
+    saved = "Desat", removed = "Tret de la llista", missing = "Aquest producte s’ha esborrat en un altre dispositiu.",
     pending = "Desat · pendent de sincronitzar", synced = "Desat i sincronitzat",
     failed = "No s'ha pogut desar. Conservem el text; torna-ho a provar.", retry = "Torna-ho a provar", syncChanges = "Sincronitza els canvis pendents",
     hide = "Amaga del catàleg", hidden = "Amagat del catàleg. Es conserven els productes de compra.", shown = "Visible al catàleg", undo = "Desfés",
@@ -91,6 +95,7 @@ private val ES_PRODUCTS = ProductStrings(
     saveNext = "Guardar y añadir otro", pasteHint = "Pega varios productos, uno por línea. La categoría, la cantidad y las notas se aplican a todos.",
     createMany = "Crear productos", added = "Añadido a la lista", alreadyInList = "Ya está en la lista",
     alreadyExists = "Este producto ya existe en el catálogo", savedLocal = "Guardado en este dispositivo",
+    saved = "Guardado", removed = "Quitado de la lista", missing = "Este producto se ha borrado en otro dispositivo.",
     pending = "Guardado · pendiente de sincronizar", synced = "Guardado y sincronizado",
     failed = "No se ha podido guardar. Conservamos el texto; inténtalo de nuevo.", retry = "Reintentar", syncChanges = "Sincronizar cambios pendientes",
     hide = "Ocultar del catálogo", hidden = "Oculto del catálogo. Se conservan los productos de compra.", shown = "Visible en el catálogo", undo = "Deshacer",
@@ -117,6 +122,7 @@ fun productStrings(): ProductStrings = when (LocalAppLang.current.code) {
 internal fun ProductStrings.commandError(code: String?): String = when (code) {
     "NAME_REQUIRED" -> required
     "NAME_TOO_LONG" -> nameTooLong
+    "NOT_FOUND" -> missing
     "CATEGORY_REQUIRED", "CATEGORY_NOT_FOUND" -> categoryRequired
     "QUANTITY_TOO_LONG" -> quantityTooLong
     "NOTE_TOO_LONG" -> noteTooLong

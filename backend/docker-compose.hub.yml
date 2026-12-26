@@ -7,7 +7,7 @@
 #   docker compose -f docker-compose.hub.yml pull
 #   docker compose -f docker-compose.hub.yml up -d
 #
-# Pin a version by setting SHOPLIST_IMAGE, e.g. ghcr.io/borborborja/haul:1.7.0
+# Pin a version by setting SHOPLIST_IMAGE, e.g. ghcr.io/borborborja/haul:1.14.0
 # =============================================================================
 
 version: '3.8'

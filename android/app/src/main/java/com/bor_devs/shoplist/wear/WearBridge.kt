@@ -5,29 +5,37 @@ import com.bor_devs.shoplist.domain.ShopItem
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import javax.inject.Inject
 import javax.inject.Singleton
 
-@Serializable
-private data class WItem(val id: String, val name: String, val category: String = "other", val checked: Boolean = false, val quantity: String = "")
+private data class Snapshot(val id: String, val name: String, val canCheck: Boolean, val items: List<WItem>)
 
-/** Pushes the active list snapshot to the paired Wear OS watch via the Data Layer. */
+/** Only fields displayed on the watch participate in change detection. */
 @Singleton
 class WearBridge @Inject constructor(@ApplicationContext private val context: Context) {
-    private val json = Json { ignoreUnknownKeys = true }
+    @Volatile private var sent: Snapshot? = null
+    private var timestamp = 0L
 
-    fun pushSnapshot(listName: String?, items: List<ShopItem>) {
+    @Synchronized
+    fun pushSnapshot(listId: String, listName: String?, items: List<ShopItem>, canCheck: Boolean, force: Boolean = false) {
+        val snapshot = Snapshot(listId, listName ?: "Haul", canCheck, items.filter { it.inList }.map {
+            WItem(it.id, it.name, it.category, it.checked, it.quantity, it.note.take(80))
+        })
+        if (!force && snapshot == sent) return
+        sent = snapshot
         runCatching {
-            val inList = items.filter { it.inList }.map { WItem(it.id, it.name, it.category, it.checked, it.quantity) }
-            val req = PutDataMapRequest.create("/haul/list").apply {
-                dataMap.putString("listName", listName ?: "Haul")
-                dataMap.putLong("ts", System.currentTimeMillis())
-                dataMap.putString("items", json.encodeToString(inList))
+            timestamp = maxOf(timestamp + 1, System.currentTimeMillis())
+            val req = PutDataMapRequest.create(WearPaths.LIST).apply {
+                dataMap.putString(WearPaths.KEY_LIST_ID, snapshot.id)
+                dataMap.putString(WearPaths.KEY_LIST_NAME, snapshot.name)
+                dataMap.putBoolean(WearPaths.KEY_CAN_CHECK, canCheck)
+                dataMap.putLong(WearPaths.KEY_TS, timestamp)
+                dataMap.putString(WearPaths.KEY_ITEMS, WearPaths.json.encodeToString(snapshot.items))
             }.asPutDataRequest().setUrgent()
-            Wearable.getDataClient(context).putDataItem(req)
-        }
+            Wearable.getDataClient(context).putDataItem(req).addOnFailureListener {
+                if (sent === snapshot) sent = null
+            }
+        }.onFailure { sent = null }
     }
 }

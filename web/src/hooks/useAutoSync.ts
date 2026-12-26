@@ -7,7 +7,7 @@ import { useShopStore } from '../store/shopStore';
 // is still purely local (no code/recordId), promote it to a shared list
 // automatically. The local items (local_ ids) are then pushed by useListSync's
 // connect effect. Local-only mode remains for native builds with no serverUrl.
-export function useAutoSync() {
+export function useAutoSync(invitation = false) {
     const connected = useShopStore((s) => s.sync.connected);
     const recordId = useShopStore((s) => s.sync.recordId);
     const code = useShopStore((s) => s.sync.code);
@@ -19,8 +19,10 @@ export function useAutoSync() {
     useEffect(() => {
         let cancelled = false;
         let running = false;
+        let retry: ReturnType<typeof setTimeout>;
+        let attempt = 0;
         const run = async () => {
-            if (cancelled || running || !navigator.onLine) return;
+            if (invitation || cancelled || running || !navigator.onLine) return;
             // Web is always served by its origin; native needs an explicit server.
             const serverAvailable = Capacitor.getPlatform() === 'web' || !!useShopStore.getState().serverUrl;
             if (!serverAvailable) return;
@@ -38,8 +40,10 @@ export function useAutoSync() {
             if (s.items.length === 0 && !s.listName) return;
 
             running = true;
+            clearTimeout(retry);
+            s.setSyncState({ transport: 'connecting' });
             try {
-                if (!await ensureGuestSession()) return;
+                if (!await ensureGuestSession()) throw new Error('No session');
                 if (cancelled) return;
                 const { listName } = useShopStore.getState();
                 const rec = await pb.send<{ id: string; inviteCode: string }>('/api/shoplist/lists', {
@@ -55,9 +59,10 @@ export function useAutoSync() {
                 st.registerActiveListSync({ code: rec.inviteCode, recordId: rec.id });
                 st.addToSyncHistory(rec.inviteCode);
                 localStorage.setItem('shopListSyncCode', rec.inviteCode);
-                st.loadListCustomData();
             } catch {
-                /* stays local; retried on next mount/state change */
+                if (cancelled) return;
+                useShopStore.getState().setSyncState({ transport: navigator.onLine ? 'retrying' : 'offline' });
+                retry = setTimeout(run, Math.min(60000, 2000 * 2 ** attempt++));
             } finally {
                 running = false;
             }
@@ -65,6 +70,12 @@ export function useAutoSync() {
         run();
         const onOnline = () => { void run(); };
         window.addEventListener('online', onOnline);
-        return () => { cancelled = true; window.removeEventListener('online', onOnline); };
-    }, [connected, recordId, code, activeListId, started, serverUrl, autoSync]);
+        window.addEventListener('haul:sync', onOnline);
+        return () => {
+            cancelled = true;
+            clearTimeout(retry);
+            window.removeEventListener('online', onOnline);
+            window.removeEventListener('haul:sync', onOnline);
+        };
+    }, [connected, recordId, code, activeListId, started, serverUrl, autoSync, invitation]);
 }

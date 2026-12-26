@@ -1,90 +1,52 @@
 # Deploy y actualización
 
-Guía práctica para desplegar y **actualizar** ShoppingList con Docker.
+Guía de instalación y actualización de **Haul**. Ejecuta los comandos de Compose desde `backend/`. La [imagen oficial de GitHub Container Registry](https://github.com/borborborja/haul/pkgs/container/haul) incluye la web, el servidor y las migraciones de PocketBase. Docker selecciona la variante para Linux x86-64 o ARM64 según la CPU del servidor.
 
-## Modelo de identidad (v2.1+)
-Todo usuario es por defecto un **invitado**: puede crear y compartir listas sin
-registrarse. Una **cuenta** (email + contraseña) solo añade **portabilidad** —
-sirve para recuperar tus listas en otro dispositivo. Desde Ajustes:
-- **Guardar mis listas**: convierte el invitado actual en cuenta *in situ* (misma
-  identidad, conserva listas y membresías).
-- **Ya tengo cuenta · Entrar**: inicia sesión y recupera tus listas (selector si hay varias).
-- **Cerrar sesión**: vuelve a modo invitado (pregunta si conservar la lista local).
+## Usuarios y listas
 
-Los invitados inactivos > 90 días **y sin ninguna lista** se purgan automáticamente
-en cada arranque del servidor.
+Un invitado puede crear y compartir listas cuando el servidor permite el acceso sin cuenta. Para recuperar las listas en otro dispositivo, guarda la cuenta en Ajustes o abre un código de invitación en el mismo servidor. La opción de unirse conserva la lista anterior. Trata cada invitación como un permiso de edición.
 
-La imagen oficial es **`borborbor/shoppinglist`** en Docker Hub. Cada push a `main`
-publica automáticamente nuevas imágenes vía GitHub Actions.
+El servidor elimina las identidades de invitado sin listas tras 90 días de inactividad.
 
-## Qué tag usar
+## Qué etiqueta usar
 
-| Tag | Cuándo se reconstruye | Uso recomendado |
-|-----|-----------------------|-----------------|
-| `borborbor/shoppinglist:latest` | En cada push a `main` | Producción "siempre al día" |
-| `borborbor/shoppinglist:main`   | En cada push a `main` | Igual que `latest` |
-| `borborbor/shoppinglist:vX.Y.Z` | Solo al publicar el tag git `vX.Y.Z` | Producción con versión fijada/reproducible |
-| `borborbor/shoppinglist:<sha>`  | En cada commit | Depuración / rollback puntual |
+| Imagen | Publicación |
+|---|---|
+| `ghcr.io/borborborja/haul:1.14.0` | Versión fijada por el tag de Git `v1.14.0` |
+| `ghcr.io/borborborja/haul:1.14` | Versión más reciente de la serie 1.14 |
+| `ghcr.io/borborborja/haul:main` | Cada cambio del servidor o la web en `main` |
+| `ghcr.io/borborborja/haul:latest` | Compilaciones de `main` y de versiones etiquetadas |
+| `ghcr.io/borborborja/haul:sha-<sha>` | Compilación identificada por el hash corto del commit |
 
-> ⚠️ **Causa típica de "no actualiza":** si fijas una versión concreta (p. ej.
-> `:v2.0.0`), ese tag **nunca cambia**. Aunque hagas `pull`, seguirás con la misma
-> imagen. Para recibir cambios o bien usas `:latest` / `:main`, o subes el número
-> de versión y fijas el nuevo tag (`:v2.0.2`, etc.).
+Para evitar actualizaciones inesperadas, fija `SHOPLIST_IMAGE=ghcr.io/borborborja/haul:1.14.0` en `.env`. Cambia esta variable antes de instalar otra versión.
 
 ## Primer despliegue
 
-1. Copia `.env.example` a `.env` y rellena `DOMAIN` y, si quieres email, los valores SMTP.
-2. Arranca el stack:
-
-   ```sh
-   docker compose -f compose.production.yml up -d
-   ```
-
-3. **Abre `https://tu-dominio/admin`.** La primera vez aparece un asistente de
-   configuració inicial (wizard) que pide:
-   - Pas 1 — dades de la instància: nom i interruptors (app web, noms d'usuari,
-     accés remot).
-   - Pas 2 — administrador: correu i contrasenya del superusuari (mín. 8 caràcters).
-
-   En finalitzar es crea el superusuari, es desa la configuració i s'inicia sessió
-   automàticament. El wizard només apareix mentre no hi ha cap superusuari; un cop
-   creat, `/admin` mostra la pantalla d'inici de sessió normal.
-
-4. Configura el catálogo público desde el panel.
-
-> ¿Olvidaste la contraseña? Crea/actualiza un superusuario a mano (esto vuelve a
-> ocultar el wizard):
->
-> ```sh
-> docker compose -f compose.production.yml exec -u shoplist shoplist \
->   /app/shoplist superuser upsert admin@admin.com 'NuevaContraseña' --dir /pb_data
-> ```
-
-> El contenedor corre como usuario sin privilegios pero ajusta los permisos de
-> `/pb_data` automáticamente al arrancar, así que funciona tanto con volúmenes
-> nombrados como con bind-mounts (`/opt/dades/...`) sin tener que hacer `chown` a mano.
+1. Copia `.env.example` a `.env` y configura `DOMAIN`. Si quieres correo, rellena también las variables SMTP.
+2. Ejecuta `docker compose -f compose.production.yml up -d`.
+3. Abre `https://tu-dominio/admin`, configura la instancia y crea la cuenta de administración.
+4. Abre la web y usa esa misma dirección de servidor en Android. Los enlaces y códigos QR se generan desde la dirección configurada.
 
 ## Actualizar a una versión nueva
 
-```sh
-# Descarga la imagen nueva del tag que uses (latest / main / vX.Y.Z)
-docker compose -f compose.production.yml pull
-
-# Recrea solo los contenedores cuya imagen ha cambiado
-docker compose -f compose.production.yml up -d
-```
-
-Si fijas versión por variable de entorno, apunta al nuevo tag antes de hacer pull:
+Haz una [copia de seguridad](#backup-de-datos) y conserva el volumen montado en `/pb_data`. Para actualizar la web y PocketBase basta con recrear el servicio `shoplist`.
 
 ```sh
-SHOPLIST_IMAGE=borborbor/shoppinglist:v2.0.2 docker compose -f compose.production.yml up -d
+docker compose -f compose.production.yml pull shoplist
+docker compose -f compose.production.yml up -d --no-deps shoplist
+docker compose -f compose.production.yml ps shoplist
+docker compose -f compose.production.yml exec -T shoplist wget -qO- http://127.0.0.1:8090/api/shoplist/health
 ```
 
-o ponlo en tu `.env`:
+### Sincronización incremental en 1.14
 
-```env
-SHOPLIST_IMAGE=borborbor/shoppinglist:v2.0.2
-```
+Actualiza primero el servidor y comprueba que la respuesta de salud incluya `"supports_delta_sync":true`. La migración `1800000015_list_sync` crea un índice privado de cambios en SQLite. Cada lista conserva las últimas 256 entradas. Incluye cambios hechos por clientes anteriores y enlaces públicos. Los cursores caducados provocan una lectura completa.
+
+La web y Android hacen una lectura inicial por lista y después usan `GET /api/shoplist/lists/{id}/sync?since=<cursor>` con autenticación. El canal SSE necesita que el proxy entregue los eventos sin almacenarlos en un búfer. Si el canal falla, la app sigue consultando los cambios por HTTP. Con un servidor 1.13 los clientes siguen disponibles mediante lecturas completas.
+
+Al pegar productos nuevos, los clientes agrupan hasta 100 compras y 100 sugerencias en dos peticiones a `/api/batch`. Si se mantiene el límite predeterminado de PocketBase, Haul configura 120 altas por cinco segundos para usuarios autenticados en cada una de las colecciones `shopping_items` y `list_items`. Respeta los límites personalizados. Un servidor con límites inferiores puede aplazar la sincronización de lotes grandes.
+
+Tras perder conexión, los cambios quedan guardados en el dispositivo. Si dos personas editan campos distintos de un producto, la sincronización combina ambos cambios. Si editan el mismo campo, prevalece la última escritura aceptada por el servidor. Una lista que se abre en otro dispositivo necesita una primera conexión.
 
 ### Cantidades y catálogo por lista
 
@@ -104,66 +66,36 @@ actualizar el backend o quitar esa cantidad; no las confirman como sincronizadas
 La respuesta pública de una lista también anuncia
 `quantitySupported: true` e incluye la cantidad de cada compra.
 
-Android migra su base local de Room 4 a 5 sin borrar datos y conserva las
-operaciones de catálogo pendientes tras reinicios. Valida la actualización en
-un entorno de pruebas con una copia de la base antes de aplicarla a producción.
-
-### Si aún ves la versión vieja
-
-- **Comprueba el digest** que tienes vs. el del registro:
-
-  ```sh
-  docker image inspect borborbor/shoppinglist:latest --format '{{index .RepoDigests 0}}'
-  docker manifest inspect borborbor/shoppinglist:latest | grep -m1 digest
-  ```
-
-- **Fuerza un pull limpio** (por si Docker cacheó):
-
-  ```sh
-  docker compose -f compose.production.yml pull --no-cache 2>/dev/null || \
-    docker pull borborbor/shoppinglist:latest
-  docker compose -f compose.production.yml up -d --force-recreate
-  ```
-
-- **La PWA / app web cachea en el navegador.** Tras actualizar la imagen, en el
-  móvil/navegador haz "hard refresh" o cierra y reabre la PWA: el service worker
-  detecta la versión nueva (`VITE_APP_VERSION`) y se actualiza solo en el siguiente arranque.
-
-- **App Android:** el APK envuelve el build web. Una versión nueva requiere
-  reinstalar el APK generado por el workflow *Build Android APK* (no se actualiza
-  solo al cambiar la imagen Docker del servidor).
-
-## Watchtower (actualización automática)
-
-Si usas Watchtower, fija un tag móvil (`:latest` o `:main`) para que detecte
-imágenes nuevas. Con un tag de versión fijo (`:v2.0.2`) Watchtower no actualizará
-porque ese tag no cambia.
+Android actualiza Room hasta la versión 6 y conserva las ediciones pendientes al reiniciar. Cierra y vuelve a abrir la PWA para cargar los archivos nuevos. Actualiza la app nativa y la del reloj instalando los APK firmados correspondientes de la [página de versiones](https://github.com/borborborja/haul/releases). Mantén las instalaciones existentes para conservar sus datos.
 
 ## Publicar una versión nueva (mantenedor)
 
-1. Sube la versión en `web/package.json`, `web/vite.config.ts` (`VITE_APP_VERSION`)
-   y `extensions/bring-connector/package.json`.
-2. Commit y push a `main` (publica `:latest`, `:main` y `:<sha>`).
-3. Crea y sube el tag git para fijar la versión:
-
-   ```sh
-   git tag v2.0.2
-   git push origin v2.0.2
-   ```
-
-   El workflow *Build and Push Docker Image* construye y publica
-   `borborbor/shoppinglist:v2.0.2`.
+1. Sincroniza las versiones de `web/package.json`, `web/package-lock.json`, `web/src/data/version.ts`, los dos módulos de Android, los metadatos y los registros de cambios.
+2. Ejecuta las [pruebas locales](../README.md#verify-changes), sube el commit a `main` y comprueba los dos workflows.
+3. Etiqueta el commit verificado y publica el tag. Para la versión 1.14.0 se usa `git tag v1.14.0` seguido de `git push origin v1.14.0`.
+4. Comprueba que se pueden descargar la imagen `ghcr.io/borborborja/haul:1.14.0` y los dos APK firmados.
 
 ## Backup de datos
 
-Toda la información vive en el volumen `/pb_data`. Haz backup con la app parada:
+Usa el contenedor existente para identificar el volumen correcto, incluso si cambiaste el nombre del proyecto o usas un directorio del host. El siguiente ejemplo detiene el servicio brevemente y guarda la copia fuera del repositorio. Revisa el archivo antes de continuar.
 
 ```sh
-docker compose -f compose.production.yml stop shoplist
-docker run --rm -v shoppinglist_pb_data:/data -v "$PWD/backups:/backup" alpine \
-  tar czf /backup/pb_data.tar.gz -C /data .
-docker compose -f compose.production.yml start shoplist
+(
+  set -eu
+  umask 077
+  service=$(docker compose -f compose.production.yml ps -q shoplist)
+  test -n "$service"
+  backup="$HOME/haul-pb_data-$(date +%Y%m%d-%H%M%S).tar.gz"
+  docker pull alpine:3.25.1
+  docker compose -f compose.production.yml stop shoplist
+  trap 'docker compose -f compose.production.yml start shoplist' EXIT
+  docker run --rm --volumes-from "$service:ro" alpine:3.25.1 tar czf - -C /pb_data . > "$backup"
+  tar tzf "$backup" | grep -Fx './data.db'
+  echo "$backup"
+)
 ```
+
+Guarda la copia en un lugar privado. Para comprobarla, restaura el archivo en un volumen vacío y arranca una instancia de pruebas. Si necesitas volver a una versión anterior, usa una copia compatible con esa versión.
 
 ## Bring connector (opcional)
 

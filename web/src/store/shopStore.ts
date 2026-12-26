@@ -1,14 +1,21 @@
+import { localId } from '../lib/localId';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { ShopItem, Categories, Lang, AppMode, ViewMode, LocalizedItem, AuthState, PresenceUser } from '../types';
 import { defaultCategories } from '../data/constants';
 import { pb, normalizeServerUrl } from '../lib/pocketbase';
-import { isConfigEnabled } from '../utils/config';
 import { enqueueItemUpdate, enqueueItemDelete, itemQueue } from '../lib/itemWriteQueue';
 import { canonicalKey } from '../utils/helpers';
 import { pendingCreates, resetSyncMeta } from '../lib/syncMeta';
-import { reconcileCreatedItem, type ItemRecord } from '../lib/itemSync';
+import { editItem, itemCreateBody, reconcileCreatedItem, stableItemId, type ItemRecord } from '../lib/itemSync';
 import { createProductActions, beginCatalogSnapshotRequest, isCatalogSnapshotRequestCurrent, type ProductActions } from './productActions';
+
+// A create can commit without returning an HTTP response. Remember its
+// server id across reloads, even when the in-memory request is already gone.
+function deletionId(id: string, recordId: string | null): string | undefined {
+    if (!id.startsWith('local_')) return id;
+    return (recordId && stableItemId(id)) || (pendingCreates.has(id) ? id : undefined);
+}
 
 interface SyncHistoryItem {
     code: string;
@@ -17,6 +24,7 @@ interface SyncHistoryItem {
 }
 
 interface SyncState {
+    transport?: 'connecting' | 'live' | 'offline' | 'retrying' | 'error' | 'polling';
     connected: boolean;
     code: string | null;
     recordId: string | null;
@@ -39,6 +47,8 @@ export interface SavedList {
     code: string | null;       // sync code, null => local list
     recordId: string | null;   // PocketBase record id when synced
     isLocal: boolean;
+    pendingName?: boolean;
+    pendingEmoji?: boolean;
     autoSync?: boolean;       // false after an explicit disconnect
 }
 
@@ -133,6 +143,7 @@ export interface ShopState extends ProductActions {
 
     addItem: (name: string, cat?: string) => void;
     confirmItemCreated: (tempId: string, record: ItemRecord) => void;
+    confirmItemBatch: (records: ItemRecord[]) => void;
     toggleCheck: (id: string) => void;
     deleteItem: (id: string) => void;
     updateItemNote: (id: string, note: string) => void;
@@ -328,7 +339,7 @@ export const useShopStore = create<ShopState>()(
 
                     // Reuse existing item
                     set({
-                        items: items.map(i => i.id === existing.id ? { ...i, inList: true, checked: false, category: cat, updatedAt: Date.now(), dirty: !i.id.startsWith('local_') } : i),
+                        items: items.map(i => i.id === existing.id ? editItem(i, { inList: true, checked: false, category: cat }) : i),
                         sync: { ...sync, lastLocalInteraction: Date.now() }
                     });
 
@@ -338,12 +349,13 @@ export const useShopStore = create<ShopState>()(
                     return;
                 }
 
-                const tempId = `local_${crypto.randomUUID()}`;
+                const tempId = `local_${localId()}`;
                 // ... (rest of addItem code remains same)
                 // 1. Optimistic Update
                 set({
                     items: [{
                         id: tempId,
+                        pendingPatch: {},
                         name,
                         checked: false,
                         note: '',
@@ -361,15 +373,7 @@ export const useShopStore = create<ShopState>()(
                     // this temp item, so a subscription racing us can't duplicate it.
                     pendingCreates.add(tempId);
                     try {
-                        const record = await pb.collection('shopping_items').create({
-                            list: sync.recordId,
-                            name,
-                            category: cat,
-                            checked: false,
-                            note: '',
-                            in_list: true,
-                            external_id: tempId
-                        });
+                        const record = await pb.collection('shopping_items').create(itemCreateBody(get().items[0], sync.recordId));
 
                         if (pb === client) get().confirmItemCreated(tempId, record as unknown as ItemRecord);
                     } catch (e) {
@@ -381,17 +385,45 @@ export const useShopStore = create<ShopState>()(
                     }
                 }
             },
+            confirmItemBatch: (records) => {
+                if (!records.length) return;
+                const state = get();
+                const ids = new Set(state.items.map(i => i.id));
+                const byTemp = new Map<string, ItemRecord>();
+                for (const record of records) {
+                    const temp = record.external_id;
+                    if (!temp?.startsWith('local_')) continue;
+                    if (record.list !== state.sync.recordId || state.deletedItemIds.includes(temp) ||
+                        state.deletedItemIds.includes(record.id) || ids.has(temp) && ids.has(record.id)) {
+                        // An acknowledgement may belong to a cached list, or
+                        // an undo may have reached us before the response.
+                        state.confirmItemCreated(temp, record);
+                    } else if (ids.has(temp)) byTemp.set(temp, record);
+                }
+                if (!byTemp.size) return;
+                const edits: ShopItem[] = [];
+                const items = get().items.map(local => {
+                    const record = byTemp.get(local.id);
+                    if (!record) return local;
+                    const created = reconcileCreatedItem([local], local.id, record).items[0];
+                    if (created.dirty) edits.push(created);
+                    return created;
+                });
+                set({ items });
+                for (const edit of edits) enqueueItemUpdate(edit.id, { ...edit.pendingPatch });
+            },
             confirmItemCreated: (tempId, record) => {
                 const state = get();
                 // The user may have switched lists while the create was pending.
                 const cacheEntry = Object.entries(state.listCaches).find(([id, cache]) =>
-                    id !== state.activeListId && (cache.items.some(i => i.id === tempId || i.id === record.id) || cache.deletedItemIds?.includes(tempId)));
-                const current = state.items.some(i => i.id === tempId || i.id === record.id) || state.deletedItemIds.includes(tempId);
+                    id !== state.activeListId && (cache.items.some(i => i.id === tempId || i.id === record.id) || cache.deletedItemIds?.some(id => id === tempId || id === record.id)));
+                const current = state.items.some(i => i.id === tempId || i.id === record.id) || state.deletedItemIds.some(id => id === tempId || id === record.id);
+                if (!current && !cacheEntry) return;
                 const result = reconcileCreatedItem(current ? state.items : cacheEntry?.[1].items ?? [], tempId, record);
                 if (current) set({ items: result.items });
                 else if (cacheEntry) set({ listCaches: { ...state.listCaches, [cacheEntry[0]]: { ...cacheEntry[1], items: result.items } } });
                 const deletedIds = current ? state.deletedItemIds : cacheEntry?.[1].deletedItemIds ?? [];
-                if (result.deleted || deletedIds.includes(tempId)) {
+                if (result.deleted || deletedIds.includes(tempId) || deletedIds.includes(record.id)) {
                     const ids = [...new Set([...deletedIds.filter(id => id !== tempId), record.id])];
                     if (current) set({ items: result.items.filter(i => i.id !== record.id), deletedItemIds: ids });
                     else if (cacheEntry) set((latest) => ({ listCaches: { ...latest.listCaches, [cacheEntry[0]]: { ...latest.listCaches[cacheEntry[0]], items: result.items.filter(i => i.id !== record.id), deletedItemIds: ids } } }));
@@ -406,7 +438,7 @@ export const useShopStore = create<ShopState>()(
 
                 // 1. Optimistic
                 set({
-                    items: items.map(i => i.id === id ? { ...i, checked: !i.checked, updatedAt: Date.now(), dirty: !i.id.startsWith('local_') } : i),
+                    items: items.map(i => i.id === id ? editItem(i, { checked: !i.checked, checkedBy: '' }) : i),
                     sync: { ...sync, lastLocalInteraction: Date.now() }
                 });
 
@@ -418,25 +450,23 @@ export const useShopStore = create<ShopState>()(
             },
             deleteItem: async (id) => {
                 const { sync, items, deletedItemIds } = get();
-
-                // 1. Optimistic
+                if (!items.some(item => item.id === id)) return;
+                const remote = deletionId(id, sync.recordId);
                 set({
-                    deletedItemIds: (!id.startsWith('local_') || pendingCreates.has(id)) ? [...new Set([...deletedItemIds, id])] : deletedItemIds,
+                    deletedItemIds: remote ? [...new Set([...deletedItemIds, remote])] : deletedItemIds,
                     items: items.filter(i => i.id !== id),
                     sync: { ...sync, lastLocalInteraction: Date.now() }
                 });
 
-                // 2. Network (queued with retries)
-                if (sync.recordId && !id.startsWith('local_')) {
-                    enqueueItemDelete(id);
-                }
+                // An in-flight create must finish before sending its delete.
+                if (sync.recordId && remote && !pendingCreates.has(id)) enqueueItemDelete(remote);
             },
             updateItemNote: async (id, note) => {
                 const { sync, items } = get();
 
                 // 1. Optimistic
                 set({
-                    items: items.map(i => i.id === id ? { ...i, note, updatedAt: Date.now(), dirty: !i.id.startsWith('local_') } : i),
+                    items: items.map(i => i.id === id ? editItem(i, { note }) : i),
                     sync: { ...sync, lastLocalInteraction: Date.now() }
                 });
 
@@ -451,7 +481,7 @@ export const useShopStore = create<ShopState>()(
 
                 // 1. Optimistic: Mark as not in list (moved to recently used)
                 set({
-                    items: items.map(i => i.checked ? { ...i, checked: false, inList: false, updatedAt: Date.now(), dirty: !i.id.startsWith('local_') } : i),
+                    items: items.map(i => i.checked ? editItem(i, { checked: false, inList: false, checkedBy: '' }) : i),
                     sync: { ...sync, lastLocalInteraction: Date.now() }
                 });
 
@@ -467,7 +497,7 @@ export const useShopStore = create<ShopState>()(
 
                 // 1. Optimistic: mark as not in list
                 set({
-                    items: items.map(i => i.id === id ? { ...i, inList: false, checked: false, updatedAt: Date.now(), dirty: !i.id.startsWith('local_') } : i),
+                    items: items.map(i => i.id === id ? editItem(i, { inList: false, checked: false, checkedBy: '' }) : i),
                     sync: { ...sync, lastLocalInteraction: Date.now() }
                 });
 
@@ -483,7 +513,7 @@ export const useShopStore = create<ShopState>()(
 
                 // 1. Optimistic
                 set({
-                    items: items.map(i => i.id === id ? { ...i, inList: true, checked: false, updatedAt: Date.now(), dirty: !i.id.startsWith('local_') } : i),
+                    items: items.map(i => i.id === id ? editItem(i, { inList: true, checked: false, checkedBy: '' }) : i),
                     sync: { ...sync, lastLocalInteraction: Date.now() }
                 });
 
@@ -500,15 +530,16 @@ export const useShopStore = create<ShopState>()(
                     i.inList === false || (appMode === 'planning' && i.checked)
                 );
 
-                // 1. Optimistic
-                set({
-                    items: items.filter(i => i.inList !== false && (appMode !== 'planning' || !i.checked)),
-                    sync: { ...sync, lastLocalInteraction: Date.now() }
+                const remote = previouslyUsed.flatMap(item => {
+                    const id = deletionId(item.id, sync.recordId);
+                    return id ? [{ id, waiting: pendingCreates.has(item.id) }] : [];
                 });
-
-                const remote = previouslyUsed.filter(i => !i.id.startsWith('local_'));
-                set((state) => ({ deletedItemIds: [...new Set([...state.deletedItemIds, ...previouslyUsed.filter(i => !i.id.startsWith('local_') || pendingCreates.has(i.id)).map(i => i.id)])] }));
-                if (sync.recordId) remote.forEach(i => enqueueItemDelete(i.id));
+                set(state => ({
+                    items: items.filter(i => i.inList !== false && (appMode !== 'planning' || !i.checked)),
+                    deletedItemIds: [...new Set([...state.deletedItemIds, ...remote.map(row => row.id)])],
+                    sync: { ...sync, lastLocalInteraction: Date.now() }
+                }));
+                if (sync.recordId) remote.filter(row => !row.waiting).forEach(row => enqueueItemDelete(row.id));
             },
 
             // Schedule auto-clear of completed items (shopping mode)
@@ -527,7 +558,7 @@ export const useShopStore = create<ShopState>()(
                     i.updatedAt !== undefined && i.updatedAt <= cutoff).map(i => i.id));
                 if (!stale.size) return;
                 set({ items: items.map(i => stale.has(i.id)
-                    ? { ...i, checked: false, inList: false, updatedAt: Date.now(), dirty: !i.id.startsWith('local_') }
+                    ? editItem(i, { checked: false, inList: false, checkedBy: '' })
                     : i) });
                 if (sync.recordId) stale.forEach(id => {
                     if (!id.startsWith('local_')) enqueueItemUpdate(id, { in_list: false, checked: false });
@@ -537,13 +568,13 @@ export const useShopStore = create<ShopState>()(
 
             setListName: (listName) => set((state) => ({
                 listName,
-                lists: state.lists.map(l => l.id === state.activeListId ? { ...l, name: listName } : l),
+                lists: state.lists.map(l => l.id === state.activeListId ? { ...l, name: listName, pendingName: !!state.sync.recordId && listName !== state.listName || l.pendingName } : l),
                 sync: { ...state.sync, lastLocalInteraction: Date.now() }
             })),
 
             // ===== Multi-list =====
             createList: (name, emoji = '🛒') => {
-                const id = `list_${crypto.randomUUID()}`;
+                const id = `list_${localId()}`;
                 const { lists, activeListId, items, categories, catalogCategories, deletedItemIds, disabledProducts, disabledCategories, listName, sync, listCaches } = get();
                 // Snapshot the current active list before switching away
                 const newCaches = {
@@ -551,7 +582,7 @@ export const useShopStore = create<ShopState>()(
                     [activeListId]: { items, categories, deletedItemIds, disabledProducts, disabledCategories, listName, code: sync.code, recordId: sync.recordId },
                 };
                 set({
-                    lists: [...lists, { id, name: name || null, emoji, code: null, recordId: null, isLocal: true }],
+                    lists: [...lists, { id, name: name || null, emoji, code: null, recordId: null, isLocal: true, pendingEmoji: emoji !== '🛒' }],
                     listCaches: newCaches,
                     activeListId: id,
                     items: [],
@@ -561,7 +592,7 @@ export const useShopStore = create<ShopState>()(
                     disabledCategories: [],
                     activeUsers: [],
                     listName: name || null,
-                    sync: { ...sync, connected: false, code: null, recordId: null, msg: '', msgType: 'info' as const },
+                    sync: { ...sync, connected: false, transport: undefined, lastSync: null, code: null, recordId: null, msg: '', msgType: 'info' as const },
                 });
                 get().refreshCatalogProjection();
                 return id;
@@ -592,7 +623,7 @@ export const useShopStore = create<ShopState>()(
                     // Re-point sync at the target list; hooks (useListSync) reconnect for synced lists
                     sync: {
                         ...sync,
-                        connected: false,
+                        connected: false, transport: undefined, lastSync: null,
                         code: target.code,
                         recordId: target.recordId,
                         msg: '',
@@ -627,7 +658,7 @@ export const useShopStore = create<ShopState>()(
                         listName: cached?.listName ?? next.name,
                         sync: {
                             ...state.sync,
-                            connected: false,
+                            connected: false, transport: undefined, lastSync: null,
                             code: next.code,
                             recordId: next.recordId,
                             msg: '',
@@ -643,17 +674,8 @@ export const useShopStore = create<ShopState>()(
 
             setActiveListEmoji: (emoji) => {
                 set((state) => ({
-                    lists: state.lists.map(l => l.id === state.activeListId ? { ...l, emoji } : l),
+                    lists: state.lists.map(l => l.id === state.activeListId ? { ...l, emoji, pendingEmoji: true } : l),
                 }));
-                // Persist the emoji on the server so it shows on every device.
-                const { sync } = get();
-                const client = pb;
-                if (sync.connected && sync.recordId) {
-                    const rid = sync.recordId;
-                    client.collection('shopping_lists').getOne(rid)
-                        .then((rec: any) => client.collection('shopping_lists').update(rid, { data: { ...(rec.data || {}), emoji } }))
-                        .catch(() => { /* best effort */ });
-                }
             },
 
             // Called when the active list becomes synced (create/join) or disconnects.
@@ -736,8 +758,10 @@ export const useShopStore = create<ShopState>()(
                 void get().checkServerCapabilities();
                 const client = pb;
                 try {
-                    const cats = await client.collection('catalog_categories').getFullList({ sort: 'order', filter: 'hidden = false' });
-                    const items = await client.collection('catalog_items').getFullList({ expand: 'category', filter: 'hidden = false' });
+                    const [cats, items] = await Promise.all([
+                        client.collection('catalog_categories').getFullList({ sort: 'order', filter: 'hidden = false' }),
+                        client.collection('catalog_items').getFullList({ expand: 'category', filter: 'hidden = false' }),
+                    ]);
 
                     if (pb !== client) return;
                     if (cats.length === 0) return; // Keep defaults if DB empty or all hidden
@@ -788,25 +812,6 @@ export const useShopStore = create<ShopState>()(
                     set({ categories: viewCats, catalogCategories: newCats });
                     get().refreshCatalogProjection();
 
-                    // Load server config
-                    try {
-                        const config = await client.collection('app_config').getFullList();
-
-                        if (pb !== client) return;
-                        const srvNameRecord = config.find(c => c.key === 'server_name');
-                        if (srvNameRecord) set({ serverName: srvNameRecord.value });
-
-                        const enableUsernamesRecord = config.find(c => c.key === 'enable_usernames');
-                        if (enableUsernamesRecord) set({ enableUsernames: isConfigEnabled(enableUsernamesRecord.value) });
-
-                        const requireAccountRecord = config.find(c => c.key === 'require_account');
-                        set({ requireAccount: requireAccountRecord ? isConfigEnabled(requireAccountRecord.value, false) : false });
-                        const registrationOpenRecord = config.find(c => c.key === 'registration_open');
-                        set({ registrationOpen: registrationOpenRecord ? isConfigEnabled(registrationOpenRecord.value, true) : true });
-
-                    } catch (e) {
-                        console.error("Failed to load server config", e);
-                    }
                 } catch (e) {
                     console.error("Failed to load catalog", e);
                 }

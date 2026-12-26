@@ -26,17 +26,20 @@ Haul is one product across three clients sharing a single backend: a responsive 
 
 ### Features
 - **Plan & Shop modes** — organise by category, then check items off with a live progress ring.
-- **Real-time collaboration** — share a list with a code; everyone syncs instantly.
+- **Quick add** — type `2 kg apples # green` or paste up to 100 lines. Review categories, skip duplicates and undo the whole paste.
+- **Share and sync** — tap the cloud or Share, then send a code, link or QR. Choose the same server on both devices. Joining preserves your previous list.
+- **Connection status** — see what is waiting to sync. After the first snapshot, Haul requests only changes. If a device checks off milk offline and someone changes its note, both edits survive reconnection.
 - **Multi-list** — keep separate lists, switch in a tap.
 - **Offline-first** — works without signal; changes sync when you reconnect.
 - **Views** — list, compact and grid; **auto-clean** of bought items.
 - **Light & Dark** themes, **15 languages** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Android home-screen widgets**, including a Shop-mode widget.
+- **Wear OS** — view quantities and notes, check off an item or return it to the list. Install the matching APK on your paired phone.
 
 ### Get it
 - **Web / PWA:** run the Docker image (below) and open it in the browser → *Add to Home Screen* to install.
 - **Android:** download the APK from the [latest release](https://github.com/borborborja/haul/releases/latest).
-- **Docker:** `docker run -p 8090:8090 -v haul_data:/pb_data ghcr.io/borborborja/haul:latest`
+- **Docker (x86-64 / ARM64)** · `docker run -p 8090:8090 -v haul_data:/pb_data ghcr.io/borborborja/haul:latest`
 
 ### Screenshots
 
@@ -58,17 +61,20 @@ Haul és un sol producte amb tres clients que comparteixen un backend: una **app
 
 ### Funcions
 - **Modes Planificar i Comprar** — organitza per categories i marca els productes amb un anell de progrés en viu.
-- **Col·laboració en temps real** — comparteix una llista amb un codi; tothom se sincronitza a l'instant.
+- **Afegit ràpid** — escriu `2 kg de pomes # verdes` o enganxa fins a 100 línies. Revisa les categories, omet duplicats i desfés el lot amb un toc.
+- **Comparteix i sincronitza** — toca el núvol o Comparteix i envia el codi, l’enllaç o el QR. Tria el mateix servidor als dos dispositius. Quan t’uneixes a una altra llista, conserves l’anterior.
+- **Estat de la connexió** — consulta els canvis pendents. Després de la primera lectura, Haul només demana els canvis. Si marques la llet sense connexió i algú en canvia la nota, totes dues edicions es conserven quan tornes a tenir xarxa.
 - **Múltiples llistes** — llistes separades, canvi amb un toc.
 - **Offline-first** — funciona sense cobertura; els canvis se sincronitzen en reconnectar.
 - **Vistes** — llista, compacta i graella; **autoneteja** dels productes comprats.
 - Temes **Clar i Fosc**, **15 idiomes** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Widgets** per a la pantalla d'inici d'Android, inclòs un widget de mode compra.
+- **Wear OS** — consulta quantitats i notes, marca productes com a comprats o torna’ls a la llista. Instal·la també l’APK de la mateixa versió al mòbil vinculat.
 
 ### Com obtenir-lo
 - **Web / PWA:** executa la imatge Docker (a sota) i obre-la al navegador → *Afegir a la pantalla d'inici* per instal·lar-la.
 - **Android:** descarrega l'APK des de l'[última versió](https://github.com/borborborja/haul/releases/latest).
-- **Docker:** `docker run -p 8090:8090 -v haul_data:/pb_data ghcr.io/borborborja/haul:latest`
+- **Docker (x86-64 / ARM64)** · `docker run -p 8090:8090 -v haul_data:/pb_data ghcr.io/borborborja/haul:latest`
 
 ---
 
@@ -82,17 +88,20 @@ Haul es un único producto con tres clientes que comparten un backend: una **app
 
 ### Funciones
 - **Modos Planificar y Comprar** — organiza por categorías y marca los productos con un anillo de progreso en vivo.
-- **Colaboración en tiempo real** — comparte una lista con un código; todos se sincronizan al instante.
+- **Añadido rápido** — escribe `2 kg de manzanas # verdes` o pega hasta 100 líneas. Revisa las categorías, omite duplicados y deshaz el lote con un toque.
+- **Comparte y sincroniza** — toca la nube o Compartir y envía el código, el enlace o el QR. Usa el mismo servidor en ambos dispositivos. Al unirte a otra lista conservas la anterior.
+- **Estado de la conexión** — consulta los cambios pendientes. Tras la primera lectura, Haul solo solicita los cambios. Si marcas la leche sin conexión y otra persona cambia la nota, ambas ediciones se conservan al recuperar la red.
 - **Multilista** — listas separadas, cambio con un toque.
 - **Offline-first** — funciona sin cobertura; los cambios se sincronizan al reconectar.
 - **Vistas** — lista, compacta y cuadrícula; **autolimpieza** de lo comprado.
 - Temas **Claro y Oscuro**, **15 idiomas** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Widgets** para la pantalla de inicio de Android, incluido un widget de modo compra.
+- **Wear OS** — consulta cantidades y notas, marca productos como comprados o devuélvelos a la lista. Instala también el APK de la misma versión en el móvil vinculado.
 
 ### Cómo obtenerlo
 - **Web / PWA:** ejecuta la imagen Docker (abajo) y ábrela en el navegador → *Añadir a pantalla de inicio* para instalarla.
 - **Android:** descarga el APK desde la [última versión](https://github.com/borborborja/haul/releases/latest).
-- **Docker:** `docker run -p 8090:8090 -v haul_data:/pb_data ghcr.io/borborborja/haul:latest`
+- **Docker (x86-64 / ARM64)** · `docker run -p 8090:8090 -v haul_data:/pb_data ghcr.io/borborborja/haul:latest`
 
 ---
 
@@ -103,22 +112,41 @@ Haul es un único producto con tres clientes que comparten un backend: una **app
 | Path        | What                                                                 |
 |-------------|----------------------------------------------------------------------|
 | `web/`      | React + Vite + Tailwind app (responsive desktop + mobile, PWA, Capacitor) |
-| `android/`  | Native Kotlin + Jetpack Compose app (+ home-screen widgets)          |
+| `android/`  | Native Kotlin + Jetpack Compose phone app, home-screen widgets and Wear OS companion |
 | `backend/`  | Go + PocketBase server (REST + realtime SSE)                          |
 | `assets/`   | Brand & store graphics (logo, feature graphics, store screenshots, social squares) |
 | `DESIGN.md` | Shared Haul design tokens (fonts, palette, category accents, shapes)  |
 
 ## Develop
 
+Use Node.js 24, Go 1.26.4 or newer, JDK 17 and Android SDK 35. Run these commands from the repository root in separate terminals.
+
 ```bash
-cd backend && go run . serve          # PocketBase backend
-cd web && npm install && npm run dev  # web app
-cd android && ./gradlew assembleDebug # native app (JDK 17 + Android SDK)
+(cd backend && go run . serve)
+(cd web && npm ci && npm run dev)
+(cd android && ./gradlew :app:assembleDebug :wear:assembleDebug)
 ```
+
+### Verify changes
+
+```bash
+(cd backend && go test ./... && go vet ./...)
+(cd web && npm ci && npm run build && npm run lint && npm test)
+(cd web && npx playwright install chromium && npm run test:e2e)
+(cd android && ./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest :app:lintDebug :wear:lintDebug)
+# With an emulator running
+(cd android && ./gradlew :app:connectedDebugAndroidTest)
+```
+
+The browser tests use the web build, an isolated Go server, a temporary database and separate browser profiles. Set `E2E_CHROMIUM` to an existing Chromium executable to skip the browser download.
+
+### Updating an installation
+
+Back up the volume mounted at `/pb_data`. Update the server first, then reopen the PWA and install the new APKs over the previous signed versions. See [Docker deployment and backup](backend/DEPLOY.md). The server exposes `supports_delta_sync` and `supports_quantity` at `/api/shoplist/health`. Clients can still connect to a 1.13 server using full reads.
 
 ## CI / CD
 
-- **Docker** → builds the all-in-one image and pushes to `ghcr.io/borborborja/haul` on `main` and `v*` tags.
-- **Android APK** → builds the APK on `main`, `v*` tags and manual runs; attaches a signed APK to the GitHub Release on tags (add `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` secrets).
+- **Docker** → builds the all-in-one image for Linux AMD64 and ARM64 and pushes to `ghcr.io/borborborja/haul` on `main` and `v*` tags.
+- **Android APK** → builds both APKs on `main`, `v*` tags and manual runs. On tags it attaches the signed phone and Wear OS APKs to the GitHub Release (add `KEYSTORE_BASE64` / `KEYSTORE_PASSWORD` / `KEY_ALIAS` / `KEY_PASSWORD` secrets).
 
-Cut a release with `git tag vX.Y.Z && git push origin vX.Y.Z` → versioned image + APK-attached Release.
+Cut a release with `git tag vX.Y.Z && git push origin vX.Y.Z` → versioned image and signed Android release. The Git tag uses `vX.Y.Z` and the Docker image tag uses `X.Y.Z`.

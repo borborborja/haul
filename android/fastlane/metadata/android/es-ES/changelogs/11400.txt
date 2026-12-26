@@ -1,0 +1,4 @@
+Escribe «2 kg de manzanas # verdes» o pega una lista entera y revísala antes de añadirla.
+Comparte la lista con un código, un enlace o un QR. Al unirte a otra lista conservas la anterior.
+Consulta los cambios pendientes y vuelve a intentarlo con un toque.
+La sincronización incremental reduce el tráfico y conserva ediciones de campos distintos al recuperar la conexión.

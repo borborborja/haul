@@ -1,11 +1,11 @@
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { useShopStore } from './store/shopStore';
-import { pb } from './lib/pocketbase';
+import { pb, reinitializePocketBase } from './lib/pocketbase';
+import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import AuthGate from './ui/shared/AuthGate';
 import InvitesGate from './ui/shared/InvitesGate';
 import HaulApp from './ui/HaulApp';
-import SettingsModal from './components/modals/SettingsModal';
 import { detectLang } from './data/i18n';
 const AdminLayout = lazy(() => import('./components/admin/AdminLayout'));
 
@@ -22,15 +22,28 @@ function App() {
   const checkAdmin = () => window.location.hash.startsWith('#/admin') || window.location.pathname.startsWith('/admin');
 
   const [isAdmin, setIsAdmin] = useState(checkAdmin());
-  const { isDark, isAmoled } = useShopStore();
-  const [showSettings, setShowSettings] = useState(false);
-  const [deepLinkCode, setDeepLinkCode] = useState<string | null>(null);
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+  const isDark = useShopStore(s => s.isDark);
+  const isAmoled = useShopStore(s => s.isAmoled);
+  const [deepLinkCode, setDeepLinkCode] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get('c') || params.get('code');
+  });
+  useEffect(() => {
+    if (!deepLinkCode) return;
+    const url = new URL(location.href);
+    url.searchParams.delete('c');
+    url.searchParams.delete('code');
+    history.replaceState(history.state, '', url.href);
+  }, [deepLinkCode]);
+  const closeInvite = () => {
+    setDeepLinkCode(null);
+    window.dispatchEvent(new Event('haul:sync'));
+  };
 
   // --- Custom Hooks ---
   const { ensureGuestAuth } = useGuestAuth();
-  const { refreshList } = useListSync();
-  useAutoSync();
+  useListSync();
+  useAutoSync(!!deepLinkCode);
   useAccountLists();
   usePresence(ensureGuestAuth);
   useStatusBarSync();
@@ -98,126 +111,37 @@ function App() {
 
   // --- Global Lifecycle & updates ---
   useEffect(() => {
-    // Restore connection if configured for native
-    if (import.meta.env.VITE_PLATFORM !== 'web') { // Optimization: check env first if possible, or use isNativePlatform helper
-      // We use the helper from lib/pocketbase inside the effect
-    }
+    const { serverUrl, loadCatalog } = useShopStore.getState();
+    if (serverUrl && Capacitor.isNativePlatform()) reinitializePocketBase(serverUrl);
+    void loadCatalog();
 
-    // Initialize Catalog
-    useShopStore.getState().loadCatalog();
-
-    // Re-connect to custom server if needed (Native)
-    const { serverUrl } = useShopStore.getState();
-    if (serverUrl) {
-      // Dynamic import or direct usage if imported at top
-      import('./lib/pocketbase').then(({ reinitializePocketBase, isNativePlatform }) => {
-        if (isNativePlatform()) {
-          reinitializePocketBase(serverUrl);
-        }
-      });
-    }
-
-    const handleInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-    window.addEventListener('beforeinstallprompt', handleInstallPrompt);
-
-    // Proactive SW update check & Sync check
+    // SW checks must never delay an online event or spend a round-trip per tap.
     const checkUpdates = async () => {
+      if (!navigator.onLine || document.hidden) return;
       try {
-        if ('serviceWorker' in navigator && typeof navigator.serviceWorker.getRegistration === 'function') {
-          const registration = await navigator.serviceWorker.getRegistration();
-          await registration?.update();
-        }
-      } catch { /* a failed update check must not prevent list synchronization */ }
-      try {
-        await ensureGuestAuth();
-        await refreshList();
-        await useShopStore.getState().checkAndAutoClear();
-      } catch (error) { console.error('Resume sync failed', error); }
+        const registration = await navigator.serviceWorker?.getRegistration();
+        await registration?.update();
+      } catch { /* Offline app shell stays usable. */ }
     };
-
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') checkUpdates();
-    };
-
-    // touchstart fires constantly while using the app; only let it trigger
-    // a check occasionally (focus/visibility/online still fire immediately)
-    let lastActivityCheck = 0;
-    const handleActivity = () => {
-      if (Date.now() - lastActivityCheck < 60000) return;
-      lastActivityCheck = Date.now();
-      checkUpdates();
-    };
-
-    window.addEventListener('focus', checkUpdates);
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('online', checkUpdates);
-    window.addEventListener('touchstart', handleActivity, { passive: true });
-
-    const updateInterval = setInterval(checkUpdates, 1000 * 60 * 30); // Every 30 mins
-
+    const updateInterval = setInterval(checkUpdates, 30 * 60 * 1000);
     return () => {
-      window.removeEventListener('focus', checkUpdates);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('online', checkUpdates);
-      window.removeEventListener('touchstart', handleActivity);
       clearInterval(updateInterval);
-      window.removeEventListener('beforeinstallprompt', handleInstallPrompt);
     };
-  }, []); // Dependencies empty to run once on mount (hooks handle their own stale closures if well designed, or we use refs)
+  }, []);
 
   // --- Deep Link Handling ---
   useEffect(() => {
     if (Capacitor.getPlatform() === 'web') return;
-    let cancelled = false;
-    let removeListener: (() => Promise<void>) | undefined;
-    import('@capacitor/app').then(async ({ App: CapApp }) => {
-      if (cancelled) return;
-      const listener = await CapApp.addListener('appUrlOpen', async (data) => {
-        try {
-          const url = new URL(data.url);
-
-          // Handle Custom Scheme: shoppinglist://open?server=...&c=...
-          if (url.protocol.includes('shoppinglist')) {
-            const server = url.searchParams.get('server');
-            const code = url.searchParams.get('c');
-
-            if (server) {
-              // If a server is specified in the link, we switch to it (Dynamic!)
-              // Use the store properly outside of component if needed or via hook
-              useShopStore.getState().setServerUrl(server);
-              // Re-init PB
-              const { reinitializePocketBase } = await import('./lib/pocketbase');
-              reinitializePocketBase(server);
-            }
-
-            if (code) {
-              // Trigger the sync modal flow
-              // We can set a temporary storage or state that the modal checks
-              // For now, let's assume we want to open settings
-              setDeepLinkCode(code);
-              setShowSettings(true);
-              // We can emit a custom event or set a global state for the modal to pick up
-            }
-          } else {
-            // Handle standard web links (https://domain.com/?c=XYZ) if intercepted
-            const code = url.searchParams.get('c');
-            if (code) {
-              setDeepLinkCode(code);
-              setShowSettings(true);
-              // Slight delay to ensure modal mounts handling the event
-            }
-          }
-        } catch (e) {
-          console.error('Deep Link Error', e);
-        }
-      });
-      if (cancelled) await listener.remove();
-      else removeListener = () => listener.remove();
-    }).catch(error => console.error('Deep link listener failed', error));
-    return () => { cancelled = true; void removeListener?.(); };
+    const listener = CapApp.addListener('appUrlOpen', data => {
+      try {
+        const url = new URL(data.url);
+        const code = url.searchParams.get('c') || url.searchParams.get('code');
+        if (code) setDeepLinkCode(code);
+      } catch (error) {
+        console.error('Deep link error', error);
+      }
+    });
+    return () => { void listener.then(handle => handle.remove()).catch(() => undefined); };
   }, []);
 
   // --- Web App Status Check ---
@@ -233,8 +157,6 @@ function App() {
     setIsAccount(isAccountNow());
     return pb.authStore.onChange(() => setIsAccount(isAccountNow()));
   }, [configuredServerUrl]);
-
-
 
   useEffect(() => {
     let unsub: (() => void) | undefined;
@@ -254,8 +176,6 @@ function App() {
       }
 
       try {
-        const { pb } = await import('./lib/pocketbase');
-
         // Initial fetch
         const config = await pb.collection('app_config').getFullList();
         if (cancelled) return;
@@ -266,6 +186,8 @@ function App() {
           const reqRecord = records.find((c: any) => c.key === 'require_account');
           const regRecord = records.find((c: any) => c.key === 'registration_open');
           useShopStore.setState({
+            serverName: records.find(c => c.key === 'server_name')?.value || 'Haul',
+            enableUsernames: isConfigEnabled(records.find(c => c.key === 'enable_usernames')?.value, false),
             requireAccount: reqRecord ? isConfigEnabled(reqRecord.value, false) : false,
             registrationOpen: regRecord ? isConfigEnabled(regRecord.value, true) : true,
           });
@@ -336,15 +258,8 @@ function App() {
           </Suspense>
         ) : (
           <>
-            <HaulApp openSettings={() => setShowSettings(true)} />
+            <HaulApp invitation={deepLinkCode} onDismissInvitation={closeInvite} />
             <InvitesGate />
-
-            {showSettings && <SettingsModal
-              onClose={() => { setShowSettings(false); setDeepLinkCode(null); }}
-              initialSyncCode={deepLinkCode}
-              installPrompt={deferredPrompt}
-              onInstall={() => setDeferredPrompt(null)}
-            />}
           </>
         )}
       </div>

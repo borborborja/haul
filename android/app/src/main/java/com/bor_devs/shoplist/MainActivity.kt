@@ -14,22 +14,27 @@ import com.bor_devs.shoplist.ui.AppRoot
 import com.bor_devs.shoplist.ui.MainViewModel
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.awaitCancellation
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        handleDeepLink(intent)
+        splash.setKeepOnScreenCondition { !vm.settingsReady.value }
+        if (savedInstanceState == null) handleDeepLink(intent)
 
         setContent { AppRoot(vm) }
 
         // Re-check auto-clear whenever the app returns to the foreground.
         lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.RESUMED) { vm.onResume() }
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                vm.onResume()
+                try { awaitCancellation() } finally { vm.onPause() }
+            }
         }
     }
 

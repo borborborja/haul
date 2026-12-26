@@ -4,87 +4,60 @@ import { pb } from '../lib/pocketbase';
 import type { PresenceUser } from '../types';
 
 export function usePresence(ensureGuestAuth: () => Promise<void>) {
-    const { sync, auth, setActiveUsers, logout } = useShopStore();
+    const id = useShopStore(s => s.sync.recordId);
+    const code = useShopStore(s => s.sync.code);
+    const connected = useShopStore(s => s.sync.connected);
+    const user = useShopStore(s => s.auth.userId);
+    const setActiveUsers = useShopStore(s => s.setActiveUsers);
 
     useEffect(() => {
-        let heartbeatInterval: ReturnType<typeof setInterval> | undefined;
-        let cancelled = false;
+        setActiveUsers([]);
+        if (!id || !connected || !user) return;
         const client = pb;
-        const userId = pb.authStore.record?.id;
-        const isCurrent = () => {
-            const state = useShopStore.getState();
-            return !cancelled && pb === client && state.sync.connected && state.sync.recordId === sync.recordId && pb.authStore.record?.id === userId;
-        };
-
-        const updatePresence = async () => {
-            if (sync.connected && auth.username) {
-                try {
-                    if (pb.authStore.model?.id) {
-                        await pb.collection('users').update(pb.authStore.model.id, {
-                            display_name: auth.username,
-                            current_list: sync.code,
-                            last_active_at: new Date().toISOString()
-                        });
-                    }
-                } catch (e: any) {
-                    console.error('Failed to update presence:', e);
-                    // Self-healing: If user is 404 (deleted) or 401 (unauthorized)
-                    if (isCurrent() && (e.status === 404 || e.status === 401)) {
-                        console.warn('User record missing or invalid, resetting auth...');
-                        pb.authStore.clear();
-                        localStorage.removeItem('shopList_guest');
-                        logout();
-                        // Trigger immediate re-check/re-login which will now use the preserved name
-                        ensureGuestAuth();
+        const path = '/api/shoplist/lists/' + id + '/presence';
+        let legacy = false;
+        let running = false;
+        let cancelled = false;
+        let last = 0;
+        const current = () => !cancelled && pb === client && useShopStore.getState().sync.recordId === id && pb.authStore.record?.id === user;
+        const refresh = async () => {
+            if (!current() || running || !navigator.onLine || document.hidden || Date.now() - last < 10000) return;
+            running = true;
+            try {
+                let active: PresenceUser[] | undefined;
+                if (!legacy) {
+                    try {
+                        active = await client.send<PresenceUser[]>(path, { method: 'POST' });
+                    } catch (error) {
+                        if (![404, 405].includes((error as { status: number }).status)) throw error;
+                        legacy = true;
                     }
                 }
-            }
-        };
-
-        const fetchActiveUsers = async () => {
-            if (sync.connected && sync.recordId) {
-                try {
-                    // Server route: the users collection rules only allow listing
-                    // yourself, so other members' presence must come from here.
-                    const active = await pb.send<PresenceUser[]>(
-                        `/api/shoplist/lists/${sync.recordId}/presence`,
-                        { method: 'GET' }
-                    );
-                    if (!isCurrent()) return;
-                    setActiveUsers((active || []).map(u => ({
-                        id: u.id,
-                        username: u.username || 'Usuario',
-                        lastActiveAt: u.lastActiveAt
-                    })));
-                } catch (e) {
-                    console.error('Failed to fetch active users:', e);
+                if (legacy && current()) {
+                    if (code) await client.collection('users').update(user, {
+                        current_list: code, last_active_at: new Date().toISOString(),
+                    });
+                    active = await client.send<PresenceUser[]>(path, { method: 'GET' });
                 }
-            } else {
-                setActiveUsers([]);
-            }
+                if (!current() || !Array.isArray(active)) return;
+                last = Date.now();
+                setActiveUsers(active.filter(u => u.id !== user));
+            } catch (error) {
+                if (current() && (error as { status: number }).status === 401 && client.authStore.record?.account_type === 'guest') {
+                    client.authStore.clear();
+                    void ensureGuestAuth();
+                }
+            } finally { running = false; }
         };
-
-        const refreshNow = () => {
-            updatePresence();
-            fetchActiveUsers();
-        };
-
-        const handleVisibility = () => {
-            if (document.visibilityState === 'visible') refreshNow();
-        };
-
-        if (sync.connected) {
-            refreshNow();
-            heartbeatInterval = setInterval(refreshNow, 20000); // Every 20s
-            document.addEventListener('visibilitychange', handleVisibility);
-        } else {
-            setActiveUsers([]);
-        }
-
+        void refresh();
+        const interval = setInterval(refresh, 40000);
+        document.addEventListener('visibilitychange', refresh);
+        window.addEventListener('online', refresh);
         return () => {
             cancelled = true;
-            clearInterval(heartbeatInterval);
-            document.removeEventListener('visibilitychange', handleVisibility);
+            clearInterval(interval);
+            document.removeEventListener('visibilitychange', refresh);
+            window.removeEventListener('online', refresh);
         };
-    }, [sync.connected, sync.code, sync.recordId, auth.username]);
+    }, [connected, id, code, user, setActiveUsers, ensureGuestAuth]);
 }

@@ -12,9 +12,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
@@ -27,68 +34,84 @@ import androidx.wear.compose.material.Text
 import androidx.wear.compose.material.TimeText
 import androidx.wear.compose.material.Vignette
 import androidx.wear.compose.material.VignettePosition
-import com.bor_devs.shoplist.wear.WearPaths
-import com.bor_devs.shoplist.wear.WearRepo
-import com.google.android.gms.wearable.DataMapItem
+import com.bor_devs.shoplist.wear.*
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
-private val Mint = Color(0xFF10B981)
+private val Mint = Color(0xFF40DDA9)
+private val Ink = Color(0xFF062C21)
 
 class WearMainActivity : ComponentActivity() {
     private val dataClient by lazy { Wearable.getDataClient(this) }
     private val messageClient by lazy { Wearable.getMessageClient(this) }
     private val nodeClient by lazy { Wearable.getNodeClient(this) }
+    private var request = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { WearApp(::toggle) }
-        sendToNodes(WearPaths.REQUEST, ByteArray(0))
-        loadLatest()
+        setContent {
+            val state by WearRepo.state.collectAsStateWithLifecycle()
+            WearApp(state, ::check, ::refresh)
+        }
     }
 
     override fun onResume() {
         super.onResume()
-        loadLatest()
+        refresh()
     }
 
-    private fun loadLatest() {
+    private fun refresh() {
+        val attempt = ++request
+        WearRepo.connection(Link.CHECKING)
         dataClient.dataItems.addOnSuccessListener { buffer ->
             try {
-                buffer.forEach { di ->
-                    if (di.uri.path == WearPaths.LIST) {
-                        val map = DataMapItem.fromDataItem(di).dataMap
-                        WearRepo.apply(
-                            map.getString(WearPaths.KEY_LIST_NAME, "Haul"),
-                            map.getString(WearPaths.KEY_ITEMS, "[]"),
-                        )
-                    }
-                }
+                buffer.forEach { readSnapshot(it, live = false) }
             } finally {
                 buffer.release()
             }
         }
-    }
-
-    private fun toggle(id: String) {
-        WearRepo.optimisticToggle(id)
-        sendToNodes(WearPaths.TOGGLE, id.toByteArray())
-    }
-
-    private fun sendToNodes(path: String, payload: ByteArray) {
-        nodeClient.connectedNodes.addOnSuccessListener { nodes ->
-            nodes.forEach { messageClient.sendMessage(it.id, path, payload) }
+        send(WearPaths.REQUEST, ByteArray(0), null) {
+            if (request == attempt && WearRepo.state.value.link == Link.CHECKING) WearRepo.connection(Link.OFFLINE)
         }
+        lifecycleScope.launch {
+            delay(6_000)
+            if (request == attempt && WearRepo.state.value.link == Link.CHECKING) WearRepo.connection(Link.OFFLINE)
+        }
+    }
+
+    private fun check(item: WItem) {
+        val state = WearRepo.state.value
+        val snap = state.snapshot ?: return
+        val attempt = WearRepo.sending(state, item) ?: return
+        val modern = snap.listId.isNotBlank()
+        val path = if (modern) WearPaths.CHECK else WearPaths.TOGGLE
+        val payload = if (modern) WatchCheck(snap.listId, item.id, attempt.checked).encode() else item.id.toByteArray()
+        send(path, payload, snap.source) { WearRepo.fail(item.id, attempt) }
+        lifecycleScope.launch {
+            delay(8_000)
+            WearRepo.fail(item.id, attempt)
+        }
+    }
+
+    private fun send(path: String, payload: ByteArray, source: String?, failed: () -> Unit) {
+        nodeClient.connectedNodes.addOnSuccessListener(this) { nodes ->
+            val targets = nodes.filter { source == null || it.id == source }
+            if (targets.isEmpty()) failed()
+            for (node in targets) {
+                messageClient.sendMessage(node.id, path, payload).addOnFailureListener(this) { failed() }
+            }
+        }.addOnFailureListener(this) { failed() }
     }
 }
 
 @Composable
-private fun WearApp(onToggle: (String) -> Unit) {
-    val snap by WearRepo.snapshot.collectAsStateWithLifecycle()
+internal fun WearApp(state: WatchState, onCheck: (WItem) -> Unit, refresh: () -> Unit) {
+    val snap = state.snapshot
     val listState = rememberScalingLazyListState()
-    val items = snap?.items ?: emptyList()
-    val pending = items.filter { !it.checked }
-    val total = items.size
-    val done = items.count { it.checked }
+    val rows = snap?.items.orEmpty()
+    val (bought, pending) = rows.partition { it.checked }
+    val ready = state.link == Link.READY
 
     MaterialTheme {
         Scaffold(
@@ -99,35 +122,62 @@ private fun WearApp(onToggle: (String) -> Unit) {
             ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                 item {
                     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = snap?.listName ?: "Haul",
-                            style = MaterialTheme.typography.title3,
-                            color = Color.White,
-                            maxLines = 1,
-                            textAlign = TextAlign.Center,
-                        )
-                        if (total > 0) {
-                            Text("$done/$total", style = MaterialTheme.typography.caption1, color = Mint)
-                        }
+                        Text(snap?.listName ?: "Haul", style = MaterialTheme.typography.title3,
+                            color = Mint, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                        if (rows.isNotEmpty()) Text("${bought.size}/${rows.size}", style = MaterialTheme.typography.caption1)
                     }
                 }
-                when {
-                    snap == null -> item {
-                        Text("…", style = MaterialTheme.typography.body1, color = Color.Gray, modifier = Modifier.padding(top = 8.dp))
+                if (!ready) {
+                    item {
+                        Text(stringResource(when {
+                            state.link == Link.CHECKING -> R.string.connecting
+                            state.link == Link.FAILED -> R.string.not_confirmed
+                            snap == null -> R.string.open_phone
+                            else -> R.string.offline
+                        }), style = MaterialTheme.typography.body2, textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 6.dp))
                     }
-                    pending.isEmpty() -> item {
-                        Text("🎉", style = MaterialTheme.typography.display3, modifier = Modifier.padding(top = 8.dp))
-                    }
-                    else -> items(pending, key = { it.id }) { item ->
-                        Chip(
-                            onClick = { onToggle(item.id) },
-                            label = { Text(listOf(item.name, item.quantity).filter { it.isNotBlank() }.joinToString(" · "), maxLines = 2) },
-                            colors = ChipDefaults.secondaryChipColors(),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
+                    if (state.link != Link.CHECKING) item { RefreshChip(R.string.retry, refresh) }
+                } else if (snap?.canCheck == false) {
+                    item { Text(stringResource(R.string.read_only), style = MaterialTheme.typography.caption1) }
                 }
+                if (snap != null && pending.isEmpty()) {
+                    item { Text(stringResource(if (rows.isEmpty()) R.string.empty else R.string.done),
+                        style = MaterialTheme.typography.body2, textAlign = TextAlign.Center) }
+                }
+                items(pending, key = { it.id }) { row -> ProductChip(row, state, onCheck) }
+                if (bought.isNotEmpty()) {
+                    item { Text(stringResource(R.string.bought), color = Mint, style = MaterialTheme.typography.caption1) }
+                    items(bought, key = { it.id }) { row -> ProductChip(row, state, onCheck) }
+                }
+                if (ready) item { RefreshChip(R.string.refresh, refresh) }
             }
         }
     }
+}
+
+@Composable
+private fun RefreshChip(label: Int, refresh: () -> Unit) {
+    Chip(onClick = refresh, label = {
+        Text(stringResource(label), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2)
+    }, colors = ChipDefaults.chipColors(backgroundColor = Mint, contentColor = Ink),
+        modifier = Modifier.fillMaxWidth(.9f))
+}
+
+@Composable
+private fun ProductChip(row: WItem, state: WatchState, onCheck: (WItem) -> Unit) {
+    val caption = if (row.id in state.sending) stringResource(R.string.pending)
+        else listOf(row.quantity, row.note).filter(String::isNotBlank).joinToString(" · ")
+    val action = stringResource(if (row.checked) R.string.uncheck else R.string.check)
+    Chip(
+        onClick = { onCheck(row) },
+        enabled = state.canSend(row),
+        label = { Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        secondaryLabel = if (caption.isEmpty()) null else {
+            { Text(caption, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        },
+        icon = { Text(if (row.checked) "✓" else "○", color = Mint, style = MaterialTheme.typography.title3) },
+        colors = ChipDefaults.secondaryChipColors(),
+        modifier = Modifier.fillMaxWidth().semantics { role = Role.Button; stateDescription = action },
+    )
 }

@@ -5,7 +5,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [ItemEntity::class, CustomCategoryEntity::class, CustomItemEntity::class, DisabledProductEntity::class, PendingItemDeleteEntity::class, CatalogMutationEntity::class],
-    version = 5,
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

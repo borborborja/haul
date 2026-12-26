@@ -1,22 +1,26 @@
 # Haul — single image: builds the web frontend, the Go/PocketBase backend,
 # and serves the SPA from the backend. Build context = repo root.
-FROM node:24.1.0-alpine3.21 AS frontend
+# Compile assets and run tests on the builder, even for an ARM64 target.
+FROM --platform=$BUILDPLATFORM docker.io/library/node:24.24.0-alpine3.25 AS frontend
 WORKDIR /src/web
 COPY web/package*.json ./
 RUN npm ci
 COPY web/ ./
-RUN npm run build
+RUN npm test && npm run build
 
-FROM golang:1.26.4-alpine3.22 AS backend
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26.12-alpine3.25 AS backend
 WORKDIR /src
-RUN apk add --no-cache build-base
+# PocketBase uses modernc.org/sqlite. Cross-compile its pure Go driver.
+ENV CGO_ENABLED=0
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 COPY backend/*.go ./
 COPY backend/migrations ./migrations
-RUN CGO_ENABLED=1 go build -trimpath -ldflags="-s -w" -o /out/shoplist .
+RUN go test ./...
+ARG TARGETARCH
+RUN GOARCH="${TARGETARCH:-$(go env GOARCH)}" go build -trimpath -ldflags="-s -w" -o /out/shoplist .
 
-FROM alpine:3.22.1
+FROM docker.io/library/alpine:3.25.1
 RUN apk add --no-cache ca-certificates tzdata su-exec \
     && addgroup -S shoplist \
     && adduser -S -G shoplist -h /app shoplist \

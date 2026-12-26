@@ -1,6 +1,7 @@
 import { pb } from './pocketbase';
 import { createWriteQueue, type WriteOp } from './writeQueue';
-import { beginWrite, endWrite, parsePbDate } from './syncMeta';
+import { beginWrite, endWrite } from './syncMeta';
+import { acknowledgeUpdate, type ItemRecord } from './itemSync';
 import { useShopStore } from '../store/shopStore';
 
 const statusOf = (error: unknown): number => (error as { status?: number })?.status ?? 0;
@@ -29,7 +30,7 @@ export const itemQueue = createWriteQueue({
     // themselves by retrying; only retry network/server errors.
     shouldRetry: (error) => {
         const status = statusOf(error);
-        return status === 0 || status >= 500;
+        return status === 0 || status === 408 || status === 429 || status >= 500;
     },
     onApplied: (op, result) => {
         if (op.collection !== 'shopping_items') return;
@@ -42,9 +43,9 @@ export const itemQueue = createWriteQueue({
             return;
         }
         if (!result) return;
-        const record = result as { id: string; updated?: string };
+        const record = result as ItemRecord;
         const acknowledge = (items: import('../types').ShopItem[]) => items.map(i => i.id === record.id
-            ? { ...i, serverUpdated: parsePbDate(record.updated), dirty: itemQueue.has(op.collection, op.recordId) }
+            ? acknowledgeUpdate(i, op.body || {}, record)
             : i);
         useShopStore.setState(state => ({
             items: acknowledge(state.items),
@@ -59,6 +60,10 @@ export const itemQueue = createWriteQueue({
             // The record was deleted remotely; drop it locally too.
             useShopStore.setState({ items: items.filter(i => i.id !== op.recordId), listCaches: Object.fromEntries(Object.entries(listCaches).map(([id, cache]) => [id, { ...cache, items: cache.items.filter(i => i.id !== op.recordId) }])) });
             return;
+        }
+        const state = useShopStore.getState();
+        if (items.some(i => i.id === op.recordId) || state.deletedItemIds.includes(op.recordId)) {
+            state.setSyncState({ transport: 'error' });
         }
         if (op.kind === 'update') {
             console.error('Item write gave up, marking dirty for resync', op.recordId, error);

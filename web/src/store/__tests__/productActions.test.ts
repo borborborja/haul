@@ -141,6 +141,46 @@ describe('contextual product commands', () => {
         expect(duplicate).toMatchObject({ status: 'exists', categoryKey: result.categoryKey });
     });
 
+    it('saves a paste in one commit and leaves no partial items after a bad line', () => {
+        const store = useShopStore.getState();
+        store.initializeCatalogEntries();
+        const listener = vi.fn();
+        const stop = useShopStore.subscribe(listener);
+        const invalid = store.createProducts([draft, { ...draft, name: '' }]);
+        expect(invalid.error).toBe('invalid_product');
+        expect(useShopStore.getState().items).toEqual([]);
+        expect(useShopStore.getState().catalogEntries).toEqual([]);
+        const valid = store.createProducts([draft, { ...draft, name: 'Kiwi' }, draft]);
+        stop();
+        expect(listener).toHaveBeenCalledTimes(1);
+        expect(valid.results.map(value => value.status)).toEqual(['saved', 'saved', 'exists']);
+        expect(valid.changes).toHaveLength(2);
+        expect(useShopStore.getState().items).toHaveLength(2);
+        expect(useShopStore.getState().catalogEntries).toHaveLength(2);
+    });
+
+    it('undoes a re-add without replacing a newer remote note or check', () => {
+        const item: ShopItem = { id: 'existing', name: 'Mango', category: 'fruit', quantity: '3', note: 'antic', inList: true, checked: true };
+        useShopStore.setState({ items: [item] });
+        const { changes } = useShopStore.getState().createProducts([draft]);
+        useShopStore.setState({ items: [{ ...changes[0].after, note: 'al punt' }] });
+        useShopStore.getState().undoPurchases(changes);
+        expect(useShopStore.getState().items[0]).toMatchObject({ note: 'al punt', checked: true, quantity: '3' });
+        const checkedAgain = { ...changes[0].after, checked: true };
+        useShopStore.setState({ items: [checkedAgain] });
+        useShopStore.getState().undoPurchases(changes);
+        expect(useShopStore.getState().items[0]).toEqual(checkedAgain);
+    });
+
+    it('keeps the quantity in an offline draft before the first capability check', async () => {
+        useShopStore.getState().setSyncState({ recordId: 'remote' });
+        useShopStore.setState({ quantitySupported: null });
+        const result = await useShopStore.getState().createProduct(draft);
+        expect(result.status).not.toBe('error');
+        expect(useShopStore.getState().items[0].quantity).toBe('2 peces');
+        expect(mocks.create).not.toHaveBeenCalled();
+    });
+
     it('prevents quantity from being silently lost against an older server', async () => {
         useShopStore.getState().setSyncState({ recordId: 'remote' });
         useShopStore.setState({ quantitySupported: false });

@@ -1,0 +1,22 @@
+# Only the server and frontend sources belong in the Docker build.
+**
+!Dockerfile
+!web/
+!web/**
+!backend/
+!backend/**
+**/.env*
+**/node_modules
+**/dist
+**/coverage
+**/playwright-report
+**/test-results
+**/pb_data
+**/pb_public
+**/pb_migrations
+**/*.db*
+**/*.log
+**/*.key
+**/*.pem
+**/shoplist
+**/*.tsbuildinfo

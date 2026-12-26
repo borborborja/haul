@@ -1,6 +1,14 @@
 package com.bor_devs.shoplist.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import com.bor_devs.shoplist.ui.i18n.LocalAppLang
+import com.bor_devs.shoplist.ui.i18n.actions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -64,16 +72,24 @@ fun ListSwitcherSheet(
     onCreate: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onJoinByCode: () -> Unit,
+    onRename: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val t = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var removing by remember { mutableStateOf<SavedList?>(null) }
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newEmoji by remember { mutableStateOf("🛒") }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
+        removing?.let { list ->
+            AlertDialog(onDismissRequest = { removing = null }, title = { Text(list.name ?: t.myList) },
+                text = { Text(actions(LocalAppLang.current).removeList) },
+                confirmButton = { TextButton(onClick = { onDelete(list.id); removing = null }) { Text(t.delete) } },
+                dismissButton = { TextButton(onClick = { removing = null }) { Text(t.cancel) } })
+        }
+        Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
             Text(
                 t.myLists,
                 style = MaterialTheme.typography.headlineSmall,
@@ -106,7 +122,7 @@ fun ListSwitcherSheet(
                         Spacer(Modifier.width(13.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                l.name ?: t.myLists,
+                                l.name ?: t.myList,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                                 maxLines = 1,
@@ -114,18 +130,21 @@ fun ListSwitcherSheet(
                             Text(
                                 "$done / $total · ${if (!l.isLocal) t.listSynced else t.listLocal}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (!l.isLocal) Mint else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (!l.isLocal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         if (isActive) {
+                            if (onRename != null) IconButton(onClick = { onDismiss(); onRename() }) {
+                                Icon(Icons.Filled.Edit, actions(LocalAppLang.current).rename, Modifier.size(19.dp))
+                            }
                             Box(
                                 Modifier.size(26.dp).clip(CircleShape).background(Mint),
                                 contentAlignment = Alignment.Center,
                             ) { Icon(Icons.Filled.Check, null, tint = Color(0xFF06231A), modifier = Modifier.size(15.dp)) }
                         } else {
                             if (lists.size > 1) {
-                                IconButton(onClick = { onDelete(l.id) }, modifier = Modifier.size(32.dp)) {
-                                    Icon(Icons.Filled.Delete, "Esborra", modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                                IconButton(onClick = { removing = l }, modifier = Modifier.size(44.dp)) {
+                                    Icon(Icons.Filled.Delete, t.delete, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                             Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -163,7 +182,7 @@ fun ListSwitcherSheet(
                     Button(
                         onClick = { onCreate(newName.trim(), newEmoji); onDismiss() },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF06231A)),
                     ) { Text(t.listCreate) }
                 }
             } else {
@@ -171,7 +190,7 @@ fun ListSwitcherSheet(
                     Button(
                         onClick = { creating = true },
                         modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.White),
+                        colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color(0xFF06231A)),
                     ) {
                         Icon(Icons.Filled.Add, null, modifier = Modifier.size(18.dp)); Spacer(Modifier.width(6.dp)); Text(t.newList)
                     }

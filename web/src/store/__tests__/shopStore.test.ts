@@ -34,6 +34,23 @@ describe('offline and multi-list item writes', () => {
         expect(useShopStore.getState().deletedItemIds).toEqual([item.id]);
         expect(mocks.remove).toHaveBeenCalledWith(item.id);
     });
+    it('never restores an unacknowledged create deleted after a lost response', () => {
+        const temp = 'local_01234567-abcd-4123-a222-bbbbbbbbbbbb';
+        useShopStore.setState({ items: [{ ...item, id: temp }], sync: { ...useShopStore.getState().sync, recordId: 'one' } });
+        useShopStore.getState().deleteItem(temp);
+        expect(useShopStore.getState().deletedItemIds).toEqual(['01234567abcd412']);
+        expect(mocks.remove).toHaveBeenCalledWith('01234567abcd412');
+    });
+    it('waits for the create response before deleting an in-flight batch row', () => {
+        const temp = 'local_01234567-abcd-4123-a222-bbbbbbbbbbbb';
+        pendingCreates.add(temp);
+        useShopStore.setState({ items: [{ ...item, id: temp, inList: false }], sync: { ...useShopStore.getState().sync, recordId: 'one' } });
+        useShopStore.getState().clearPreviouslyUsed();
+        expect(mocks.remove).not.toHaveBeenCalled();
+        useShopStore.getState().confirmItemCreated(temp, { ...record, id: '01234567abcd412', external_id: temp });
+        expect(useShopStore.getState().items).toEqual([]);
+        expect(mocks.remove).toHaveBeenCalledWith('01234567abcd412');
+    });
     it('reconciles a create into the original cached list after switching lists', () => {
         useShopStore.setState({ items: [{ ...item, id: 'local_one', note: 'Keep edit' }] });
         const original = useShopStore.getState().activeListId;

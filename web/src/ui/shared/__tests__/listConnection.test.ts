@@ -12,7 +12,7 @@ vi.mock('../../../store/shopStore', () => ({ useShopStore: {
 } }));
 vi.mock('../../../lib/pocketbase', () => ({ pb: { collection: mocks.collection, filter: vi.fn(() => 'list filter') } }));
 
-import { captureConnectionScope, disconnectList, fetchListData, finishListConnection, mergeConnectionItems } from '../listConnection';
+import { captureConnectionScope, disconnectList, fetchListData, finishListConnection, mergeConnectionItems, invitationCode, openInvitation } from '../listConnection';
 
 const item = (id: string, name = 'Milk'): ShopItem => ({ id, name, checked: false, note: '', category: 'dairy', inList: true });
 
@@ -125,5 +125,33 @@ describe('joining an atomic shared list', () => {
         expect(mocks.state.registerActiveListSync).toHaveBeenCalledWith({ code: null, recordId: null });
         finishListConnection('remote', 'CODE', { items: [], listName: null }, captureConnectionScope());
         expect(mocks.state.lists[0].autoSync).toBe(true);
+    });
+});
+
+describe('invite confirmation', () => {
+    it('accepts formatted codes and same-server URLs only', () => {
+        const base = 'https://shop.example/haul/';
+        expect(invitationCode(' abc23-4deFg ', base)).toBe('ABC234DEFG');
+        expect(invitationCode(base + '?c=ABC234DEFG', base)).toBe('ABC234DEFG');
+        expect(invitationCode(base + '?code=ABC234DEFG', base)).toBe('ABC234DEFG');
+        expect(invitationCode('https://another.example/haul/?c=ABC234DEFG', base)).toBeNull();
+        expect(invitationCode('https://shop.example/?c=ABC234DEFG', base)).toBeNull();
+        expect(invitationCode('BAD!', base)).toBeNull();
+    });
+
+    it('keeps the previous purchases in their own list when joining', () => {
+        expect(openInvitation(captureConnectionScope(), 'newRecord', 'ABC234DEFG', 'Family')).toBe(true);
+        expect(mocks.state.createList).toHaveBeenCalledWith('Family');
+        expect(mocks.state.syncFromRemote).not.toHaveBeenCalled();
+        expect(mocks.state.setSyncState).toHaveBeenCalledWith(expect.objectContaining({ recordId: 'newRecord' }));
+    });
+
+    it('reuses a known list and refuses a late response from a different source', () => {
+        const scope = captureConnectionScope();
+        mocks.state.lists.push({ id: 'existing', name: 'Family', recordId: 'known', code: 'ABC234DEFG', isLocal: false, emoji: '🛒' });
+        expect(openInvitation(scope, 'known', 'ABC234DEFG', 'Family')).toBe(true);
+        expect(mocks.state.switchList).toHaveBeenCalledWith('existing');
+        expect(openInvitation(scope, 'other', 'ABC234DEFG', 'Late')).toBe(false);
+        expect(mocks.state.createList).not.toHaveBeenCalled();
     });
 });

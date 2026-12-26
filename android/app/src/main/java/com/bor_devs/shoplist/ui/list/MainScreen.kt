@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -70,6 +70,10 @@ import com.bor_devs.shoplist.domain.SortOrder
 import com.bor_devs.shoplist.domain.ViewMode
 import com.bor_devs.shoplist.ui.MainViewModel
 import com.bor_devs.shoplist.ui.components.ProductActions
+import com.bor_devs.shoplist.ui.components.QuickAddBar
+import com.bor_devs.shoplist.ui.components.StarterProducts
+import com.bor_devs.shoplist.domain.QuickCatalog
+import com.bor_devs.shoplist.ui.i18n.LocalAppLang
 import com.bor_devs.shoplist.ui.i18n.categoryName
 import com.bor_devs.shoplist.ui.i18n.productStrings
 import com.bor_devs.shoplist.ui.normalizedProductName
@@ -88,19 +92,19 @@ import kotlinx.coroutines.launch
 private val Mint = Color(0xFF10B981)
 private val MintInk = Color(0xFF06231A)
 private val Amber = Color(0xFFC99700)
-private val SegGradient = Brush.linearGradient(listOf(Color(0xFF13D08F), Color(0xFF0B9A64)))
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () -> Unit) {
     val t = LocalStrings.current
     val p = productStrings()
+    val language = LocalAppLang.current
+    val labels = com.bor_devs.shoplist.ui.i18n.actions(language)
     val settings by vm.settings.collectAsState()
     val items by vm.items.collectAsState()
     val categories by vm.categories.collectAsState()
     val disabledProducts by vm.disabledProducts.collectAsState()
     val disabledCategories by vm.disabledCategories.collectAsState()
-    val sync by vm.sync.collectAsState()
     val listName by vm.listName.collectAsState()
     val lists by vm.lists.collectAsState()
     val activeListId by vm.activeListId.collectAsState()
@@ -135,6 +139,9 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
     var previouslyExpanded by rememberSaveable { mutableStateOf(true) }
     var showSwitcher by remember { mutableStateOf(false) }
     val catalogOpen = catalogContext.open
+    val quick = remember(categories, disabledCategories, disabledProducts, language, items) {
+        QuickCatalog(categories.filterKeys { it !in disabledCategories }, disabledProducts, language, items)
+    }
 
     var autoClearTimeLeft by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(settings.autoClearScheduled, settings.autoClearMinutes) {
@@ -154,8 +161,8 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
     Scaffold(containerColor = Color.Transparent) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             HaulHeader(
-                title = listName ?: t.appTitle,
-                connected = sync.connected,
+                title = (lists.firstOrNull { it.id == activeListId }?.emoji ?: "🛒") + " " + (listName ?: t.myList),
+                syncButton = { com.bor_devs.shoplist.ui.components.SyncButton(vm) },
                 mode = mode,
                 catalogOpen = catalogOpen,
                 canAdd = canAdd,
@@ -190,6 +197,9 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                 previouslyUsed = items.filter { !it.inList || it.checked }
             }
 
+            if (!shopping && canAdd && !catalogOpen) {
+                QuickAddBar(quick, items, actions, canManage, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
+            }
             if (guest && shareMode != "plan") Text(
                 if (shareMode == "shop") p.checkOnly else p.readOnly,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp),
@@ -224,19 +234,18 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                         ShoppingProgressHero(total = total, checkedCount = checkedCount, autoclean = settings.autoClearEnabled, countdown = autoClearTimeLeft, t = t)
                     }
                 }
-                // Vista label + view/sort selectors
-                item {
+                if (activeItems.isNotEmpty()) item(key = "view-options") {
                     Row(
                         Modifier.fillMaxWidth().padding(bottom = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(t.viewOptions, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(labels.remaining + " · " + (total - checkedCount), modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val viewOptions = buildList {
-                                add(SegmentOption(ViewMode.LIST, Icons.AutoMirrored.Filled.ViewList, "List"))
-                                add(SegmentOption(ViewMode.COMPACT, Icons.Filled.DensitySmall, "Compact"))
-                                add(SegmentOption(ViewMode.GRID, Icons.Filled.GridView, "Grid"))
+                                add(SegmentOption(ViewMode.LIST, Icons.AutoMirrored.Filled.ViewList, labels.listView))
+                                add(SegmentOption(ViewMode.COMPACT, Icons.Filled.DensitySmall, labels.compactView))
+                                add(SegmentOption(ViewMode.GRID, Icons.Filled.GridView, labels.gridView))
                             }
                             SegmentedIconSwitch(options = viewOptions, selected = settings.viewMode, onSelect = { vm.setViewMode(it) })
                             SegmentedIconSwitch(
@@ -250,7 +259,9 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                     }
                 }
 
-                if (total == 0 && previouslyUsed.isEmpty()) {
+                if (total == 0 && previouslyUsed.isEmpty() && !catalogOpen && canAdd && !shopping && quick.starters.isNotEmpty()) {
+                    item(key = "starters") { StarterProducts(quick, actions) }
+                } else if (total == 0 && previouslyUsed.isEmpty() && !catalogOpen) {
                     item { Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { Text(t.empty, color = MaterialTheme.colorScheme.onSurfaceVariant) } }
                 }
 
@@ -258,7 +269,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                     items(activeItems.sortedBy { it.name.lowercase() }.chunked(2)) { rowItems ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { item ->
-                                Box(Modifier.weight(1f)) { GridItemCard(item, catIcon(item.category), enabled = if (shopping) canCheck else canAdd, onEdit = if (canManage) ({ actions.editProduct(item) }) else null) { if (shopping) vm.toggleCheck(item.id) else vm.removeFromList(item.id) } }
+                                Box(Modifier.weight(1f)) { GridItemCard(item, catIcon(item.category), enabled = if (shopping) canCheck else canAdd, onEdit = if (canManage) ({ actions.editProduct(item) }) else null) { if (shopping) vm.toggleCheck(item.id) else actions.removeItem(item) } }
                             }
                             repeat(2 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -281,10 +292,10 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                                 categoryIcon = if (settings.sortOrder == SortOrder.CATEGORY) "" else catIcon(item.category),
                                 compact = settings.viewMode == ViewMode.COMPACT,
                                 canEdit = canManage, canRemove = canAdd, canToggle = if (shopping) canCheck else canAdd,
-                                onToggle = { if (shopping) vm.toggleCheck(item.id) else vm.removeFromList(item.id) },
+                                onToggle = { if (shopping) vm.toggleCheck(item.id) else actions.removeItem(item) },
                                 onDelete = { vm.deleteItem(item.id) },
                                 onEditNote = { actions.editProduct(item) },
-                                onRemoveFromList = { vm.removeFromList(item.id) },
+                                onRemoveFromList = { actions.removeItem(item) },
                                 onAddBack = { vm.addBackToList(item.id) },
                             )
                         }
@@ -308,7 +319,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                             ItemRow(item = item, mode = mode, categoryIcon = "", compact = true,
                                 canEdit = canManage, canRemove = canAdd, canToggle = if (shopping) canCheck else canAdd,
                                 onToggle = { vm.toggleCheck(item.id) }, onDelete = { vm.deleteItem(item.id) },
-                                onEditNote = { actions.editProduct(item) }, onRemoveFromList = { vm.removeFromList(item.id) }, onAddBack = { vm.addBackToList(item.id) })
+                                onEditNote = { actions.editProduct(item) }, onRemoveFromList = { actions.removeItem(item) }, onAddBack = { vm.addBackToList(item.id) })
                         }
                     }
                 }
@@ -326,7 +337,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                             ItemRow(item = item, mode = mode, categoryIcon = "", compact = true,
                                 canEdit = canManage, canRemove = canAdd, canToggle = if (shopping) canCheck else canAdd,
                                 onToggle = { vm.addBackToList(item.id) }, onDelete = { vm.deleteItem(item.id) },
-                                onEditNote = { actions.editProduct(item) }, onRemoveFromList = { vm.removeFromList(item.id) }, onAddBack = { vm.addBackToList(item.id) })
+                                onEditNote = { actions.editProduct(item) }, onRemoveFromList = { actions.removeItem(item) }, onAddBack = { vm.addBackToList(item.id) })
                         }
                     }
                 }
@@ -342,7 +353,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
         com.bor_devs.shoplist.ui.components.ListSwitcherSheet(
             lists = lists, activeListId = activeListId, counts = listCounts,
             onSwitch = { vm.switchList(it) }, onCreate = { name, emoji -> vm.createLocalList(name, emoji) },
-            onDelete = { vm.deleteList(it) }, onJoinByCode = onOpenSettings, onDismiss = { showSwitcher = false },
+            onDelete = { vm.deleteList(it) }, onJoinByCode = vm::showSync, onRename = if (canManage) ({ renaming = true }) else null, onDismiss = { showSwitcher = false },
         )
     }
 }
@@ -350,7 +361,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
 @Composable
 private fun HaulHeader(
     title: String,
-    connected: Boolean,
+    syncButton: @Composable () -> Unit,
     mode: AppMode,
     catalogOpen: Boolean,
     canAdd: Boolean,
@@ -366,14 +377,15 @@ private fun HaulHeader(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(10.dp)).clickable { onOpenLists() }.padding(vertical = 2.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1)
+                Text(title, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 Icon(Icons.Filled.KeyboardArrowDown, contentDescription = t.myLists, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (connected) { Spacer(Modifier.width(6.dp)); Box(Modifier.size(8.dp).clip(CircleShape).background(Mint)) }
             }
+            syncButton()
+            Spacer(Modifier.width(6.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface,
                 border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                modifier = Modifier.size(40.dp).clickable { onOpenSettings() },
+                modifier = Modifier.size(46.dp).clickable { onOpenSettings() },
             ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Settings, contentDescription = t.settings, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(19.dp)) } }
         }
         Spacer(Modifier.height(14.dp))
@@ -391,7 +403,7 @@ private fun HaulHeader(
                 Surface(
                     shape = RoundedCornerShape(14.dp), color = if (catalogOpen) Color(0xFF0B7A5B) else Mint,
                     modifier = Modifier.size(width = 52.dp, height = 50.dp).clickable { onToggleCatalog() },
-                ) { Box(contentAlignment = Alignment.Center) { Icon(if (catalogOpen) Icons.Filled.Close else Icons.Filled.Add, contentDescription = t.add, tint = Color.White, modifier = Modifier.size(22.dp)) } }
+                ) { Box(contentAlignment = Alignment.Center) { Icon(if (catalogOpen) Icons.Filled.Close else Icons.Filled.MenuBook, contentDescription = if (catalogOpen) t.cancel else t.addToCatalog, tint = if (catalogOpen) Color.White else MintInk, modifier = Modifier.size(22.dp)) } }
             }
         }
     }
@@ -403,11 +415,11 @@ private fun SegItem(label: String, selected: Boolean, modifier: Modifier = Modif
         contentAlignment = Alignment.Center,
         modifier = modifier
             .clip(RoundedCornerShape(11.dp))
-            .then(if (selected) Modifier.background(SegGradient) else Modifier)
+            .then(if (selected) Modifier.background(Mint) else Modifier)
             .clickable { if (!selected) onClick() }
             .padding(vertical = 11.dp),
     ) {
-        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = if (selected) MintInk else MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

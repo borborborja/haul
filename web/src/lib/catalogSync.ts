@@ -1,3 +1,5 @@
+import { canSplitBatch } from './batch';
+import { localId } from './localId';
 import type PocketBase from 'pocketbase';
 import type { Categories, LocalizedItem } from '../types';
 
@@ -42,7 +44,7 @@ export const catalogVisibilityKeys = (item: LocalizedItem | string) => [catalogV
 export const matchesProduct = (item: LocalizedItem | string, name: string) =>
     productNames(item).some(value => normalizeProductName(value) === normalizeProductName(name));
 
-export const catalogId = () => crypto.randomUUID().replaceAll('-', '').slice(0, 15);
+export const catalogId = () => localId().replaceAll('-', '').slice(0, 15);
 
 export function projectCatalog(base: Categories, entries: CatalogEntry[]) {
     const categories: Categories = Object.fromEntries(Object.entries(base).map(([key, cat]) => [key, { ...cat, items: [...cat.items] }]));
@@ -83,7 +85,28 @@ export function naturalCatalogFilter(entry: CatalogEntry, remoteListId: string, 
     return client.filter(Object.keys(values).map(key => `${key} = {:${key}}`).join(' && '), values);
 }
 
-/** Stable client IDs make a POST retry safe even when the response was lost. */
+/** Fresh suggestions already have a stable id and a unique natural key on
+ * the server. Try an atomic batch first. On a uniqueness conflict the caller
+ * adopts existing rows with the single-record path below. */
+export async function sendNewCatalogItems(entries: CatalogEntry[], list: string, client: PocketBase): Promise<boolean> {
+    if (entries.length < 2 || !client.createBatch) return false;
+    const batch = client.createBatch();
+    for (const entry of entries) {
+        batch.collection('list_items').create({ ...entry.data, id: entry.id, list });
+    }
+    try {
+        const results = await batch.send();
+        if (results.length !== entries.length || results.some((result, index) => {
+            const row = result.body as unknown as { list?: string; id?: string };
+            return row?.list !== list || row.id !== entries[index].id;
+        })) throw new Error('Incomplete catalog batch');
+        return true;
+    } catch (error) {
+        if (canSplitBatch(error)) return false;
+        throw error;
+    }
+}
+
 export async function sendCatalogEntry(entry: CatalogEntry, remoteListId: string, client: PocketBase): Promise<string | undefined> {
     const service = client.collection(entry.collection);
     const findNatural = () => service.getFullList({ filter: naturalCatalogFilter(entry, remoteListId, client), requestKey: null });

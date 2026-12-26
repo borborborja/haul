@@ -32,6 +32,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,6 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.bor_devs.shoplist.ui.MainViewModel
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 private enum class TestState { IDLE, TESTING, OK, FAIL }
 
@@ -59,7 +61,8 @@ private val MintInk = Color(0xFF06231A)
 fun ServerWizardScreen(vm: MainViewModel, onDone: () -> Unit) {
     val t = LocalStrings.current
     val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf("https://shoppinglist.bor-devs.app") }
+    val suggested by vm.suggestedServer.collectAsState()
+    var url by remember(suggested) { mutableStateOf(suggested ?: "https://shoppinglist.bor-devs.app") }
     var state by remember { mutableStateOf(TestState.IDLE) }
 
     Column(
@@ -120,9 +123,9 @@ fun ServerWizardScreen(vm: MainViewModel, onDone: () -> Unit) {
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = { vm.applyServer(url.trim()); onDone() },
-            enabled = url.isNotBlank(),
+            enabled = url.trim().toHttpUrlOrNull()?.let { it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null } == true,
             shape = RoundedCornerShape(16.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = Color.White),
+            colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = MintInk),
             modifier = Modifier.fillMaxWidth().height(54.dp),
         ) {
             Text(t.continueBtn, fontWeight = FontWeight.Bold)

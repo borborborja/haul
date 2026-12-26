@@ -228,3 +228,22 @@ data class PageResult<T>(
     val totalPages: Int = 0,
     val items: List<T> = emptyList(),
 )
+
+/** A full snapshot or a bounded set of changes since the previous cursor. */
+@Serializable
+data class ListChanges(
+    val full: Boolean,
+    val cursor: String,
+    val list: ListRecord,
+    val items: List<ItemRecord>,
+    val deleted: List<String>,
+    val catalog: ListCatalog? = null,
+)
+
+@Serializable
+data class ListCatalog(
+    @SerialName("list_categories") val categories: List<CategoryRecord>,
+    @SerialName("list_items") val products: List<ListItemRecord>,
+    @SerialName("list_disabled_products") val disabledProducts: List<DisabledProductRecord>,
+    @SerialName("list_disabled_categories") val disabledCategories: List<DisabledCategoryRecord>,
+)

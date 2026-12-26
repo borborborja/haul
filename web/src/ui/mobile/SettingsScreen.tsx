@@ -9,6 +9,7 @@ import { useProductFlow } from '../shared/productFlowContext';
 import CatalogManagement from '../shared/CatalogManagement';
 import { useAccountSync } from '../shared/useAccountSync';
 import { useSettingsExtras } from '../shared/useSettingsExtras';
+import SyncButton from '../shared/SyncButton';
 import { ACCENT, ACCENT_INK, DANGER, FONT_DISPLAY, FONT_MONO, alpha } from '../theme';
 import { APP_VERSION } from '../../data/version';
 import { LANGS, detectLang, type Lang } from '../../data/i18n';
@@ -88,11 +89,10 @@ export default function SettingsScreen({ onClose }: { onClose: () => void }) {
 
                         {hasServer && <>
                         <div style={{ ...monoLabel, marginBottom: 11 }}>{t.sync}</div>
-                        {sync.connected ? (
+                        {sync.recordId ? (
                             <div style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: 14, padding: 16, marginBottom: 24 }}>
                                 <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: ACCENT, animation: 'pulseDot 1.8s ease-in-out infinite' }} />
-                                    <span style={{ fontFamily: FONT_MONO, fontSize: 11, letterSpacing: '.1em', textTransform: 'uppercase', color: ACCENT }}>{t.connected}</span>
+                                    <SyncButton />
                                 </div>
                                 <div style={{ fontWeight: 700, fontSize: 17, color: 'var(--text)', marginBottom: 12 }}>{listName || t.myList}</div>
                                 <PublicShareButton recordId={sync.recordId} t={t} trigger={(o) => (
@@ -105,6 +105,7 @@ export default function SettingsScreen({ onClose }: { onClose: () => void }) {
                             </div>
                         ) : (
                             <div style={{ display: 'flex', gap: 9, marginBottom: 24 }}>
+                                <SyncButton />
                                 <button disabled={acc.busy} onClick={acc.createShared} style={{ ...greenBtn, flex: 1, opacity: acc.busy ? 0.6 : 1 }}>{t.createList}</button>
                             </div>
                         )}

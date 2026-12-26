@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { pb } from '../lib/pocketbase';
+import { pb, ensureGuestSession } from '../lib/pocketbase';
 import { useShopStore } from '../store/shopStore';
 
 // Keep the local multi-list set in sync with the account's server memberships,
@@ -9,32 +9,24 @@ import { useShopStore } from '../store/shopStore';
 // pristine empty default to a real list so a fresh login lands on real data.
 // Runs on mount, on auth change, and when the window/tab regains focus.
 export function useAccountLists() {
+    const server = useShopStore(s => s.serverUrl);
+    const user = useShopStore(s => s.auth.isLoggedIn ? s.auth.userId : null);
     useEffect(() => {
+        if (!user) return;
         let running = false;
         let cancelled = false;
         const run = async () => {
-            if (cancelled || running || !navigator.onLine) return;
-            let rec = pb.authStore.record as any;
+            if (cancelled || running || !navigator.onLine || document.hidden) return;
+            const rec = pb.authStore.record;
             if (!rec || rec.account_type !== 'account') return;
             running = true;
             const userId = rec.id;
             const client = pb;
             const isCurrent = () => !cancelled && pb === client && pb.authStore.record?.id === userId;
             try {
-                // Refresh the profile so a photo/color set on another device shows here.
-                try {
-                    const fresh = await pb.collection('users').authRefresh();
-                    rec = fresh.record as any;
-                    if (!isCurrent()) return;
-                    const base = (pb as any).baseURL || (pb as any).baseUrl || window.location.origin;
-                    useShopStore.getState().setAuth({
-                        username: rec.display_name ?? null,
-                        avatarUrl: rec.avatar ? `${base}/api/files/users/${rec.id}/${rec.avatar}` : null,
-                        avatarColor: rec.avatar_color ?? null,
-                    });
-                } catch { /* keep cached profile */ }
-
-                if (!isCurrent()) return;
+                // useGuestAuth already refreshes the profile on launch. Don't
+                // start an auth refresh on every user-record or presence event.
+                if (!await ensureGuestSession() || !isCurrent()) return;
                 const members = await pb.collection('list_members').getFullList({
                     filter: pb.filter('user = {:id}', { id: rec.id }),
                     expand: 'list',
@@ -66,9 +58,18 @@ export function useAccountLists() {
         };
 
         run();
-        const onFocus = () => run();
+        const onFocus = () => { void run(); };
+        window.addEventListener('online', onFocus);
+        document.addEventListener('visibilitychange', onFocus);
         window.addEventListener('focus', onFocus);
-        const unsub = pb.authStore.onChange(() => run());
-        return () => { cancelled = true; window.removeEventListener('focus', onFocus); unsub(); };
-    }, []);
+        const unsub = pb.collection('list_members').subscribe('*', onFocus, { filter: pb.filter('user = {:id}', { id: user }) });
+        void unsub.catch(() => { /* focus remains available */ });
+        return () => {
+            cancelled = true;
+            window.removeEventListener('focus', onFocus);
+            window.removeEventListener('online', onFocus);
+            document.removeEventListener('visibilitychange', onFocus);
+            void unsub.then(stop => stop()).catch(() => {});
+        };
+    }, [server, user]);
 }

@@ -1,6 +1,7 @@
 package com.bor_devs.shoplist.data.sync
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -32,7 +33,7 @@ class WriteQueue(
     private val retryDelaysMs: List<Long> = listOf(1000, 3000, 9000),
     private val isOnline: () -> Boolean,
     private val execute: suspend (WriteOp) -> Any?,
-    private val onApplied: (WriteOp, Any?) -> Unit = { _, _ -> },
+    private val onApplied: suspend (WriteOp, Any?) -> Unit = { _, _ -> },
     private val onGaveUp: (WriteOp, Throwable) -> Unit = { _, _ -> },
     private val shouldRetry: (Throwable, WriteOp) -> Boolean = { _, _ -> true },
 ) {
@@ -45,7 +46,7 @@ class WriteQueue(
     private fun keyOf(collection: String, recordId: String) = "$collection:$recordId"
 
     fun enqueueUpdate(collection: String, recordId: String, body: Map<String, Any?>) {
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withLock {
                 val key = keyOf(collection, recordId)
                 val existing = ops[key]
@@ -61,7 +62,7 @@ class WriteQueue(
     }
 
     fun enqueueDelete(collection: String, recordId: String) {
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withLock {
                 val key = keyOf(collection, recordId)
                 ops[key] = WriteOp(collection, recordId, WriteKind.DELETE, attempts = 0)
@@ -71,7 +72,7 @@ class WriteQueue(
     }
 
     fun flush() {
-        scope.launch {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
             lock.withLock {
                 for ((key, op) in ops) {
                     ops[key] = op.copy(attempts = 0)
@@ -79,6 +80,11 @@ class WriteQueue(
                 }
             }
         }
+    }
+
+    suspend fun has(collection: String, id: String): Boolean = lock.withLock {
+        val key = keyOf(collection, id)
+        key in ops || key in running
     }
 
     suspend fun size(): Int = lock.withLock { ops.size }
@@ -130,8 +136,12 @@ class WriteQueue(
                         ops[key] = op.copy(attempts = op.attempts + 1)
                     }
                     schedule(key, retryDelaysMs[minOf(op.attempts, retryDelaysMs.size - 1)])
-                } else if (!ops.containsKey(key)) {
-                    onGaveUp(op, error)
+                } else {
+                    val newer = ops[key]
+                    if (newer == null) onGaveUp(op, error)
+                    else if (op.kind == WriteKind.UPDATE && newer.kind == WriteKind.UPDATE) {
+                        ops[key] = newer.copy(body = op.body.orEmpty() + newer.body.orEmpty())
+                    }
                 }
             }
         } finally {

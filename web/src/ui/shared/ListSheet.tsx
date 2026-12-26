@@ -1,44 +1,51 @@
-import { Plus } from 'lucide-react';
+import { useContext, useState } from 'react';
+import { Check, Pencil, Plus, Users } from 'lucide-react';
+import { actions } from '../../data/actions';
 import { useShopStore } from '../../store/shopStore';
 import { useHaulModel } from './model';
-import { ACCENT, FONT_DISPLAY, alpha } from '../theme';
+import AccessibleDialog from './AccessibleDialog';
+import { SyncPanelContext } from './useSyncStatus';
 
-// Mobile bottom sheet: "Les meves llistes" — switch / create lists.
-export default function ListSheet({ onClose }: { onClose: () => void }) {
-    const m = useHaulModel();
-    const switchList = useShopStore((s) => s.switchList);
-    const createList = useShopStore((s) => s.createList);
+const icons = ['🛒', '🏡', '🥕', '🍞', '🥗', '🧼', '🐾', '🎉', '🏖️', '💊'];
 
-    const pick = (id: string) => { switchList(id); onClose(); };
-    const create = () => {
-        const name = window.prompt(m.t.enterListName);
-        if (name === null) return;
-        createList(name.trim() || null, '🛒');
-        onClose();
-    };
-
-    return (
-        <div onClick={onClose} style={{ position: 'fixed', inset: 0, background: 'rgba(6,10,8,.5)', display: 'flex', alignItems: 'flex-end', zIndex: 50 }}>
-            <div onClick={(e) => e.stopPropagation()} style={{ width: '100%', background: 'var(--bg)', borderRadius: '30px 30px 0 0', padding: '14px 22px 30px', animation: 'slideUp .25s ease' }}>
-                <div style={{ width: 44, height: 5, borderRadius: 999, background: 'var(--line)', margin: '0 auto 18px' }} />
-                <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 20, letterSpacing: '-.02em', color: 'var(--text)', marginBottom: 14 }}>{m.t.myList}</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                    {m.listSummaries.map((l) => (
-                        <button key={l.id} onClick={() => pick(l.id)}
-                            style={{ textAlign: 'left', cursor: 'pointer', background: 'var(--surface)', border: `1px solid ${l.active ? alpha(ACCENT, 0.4) : 'var(--line)'}`, borderRadius: 15, padding: '14px 15px', display: 'flex', alignItems: 'center', gap: 12 }}>
-                            <div style={{ width: 38, height: 38, borderRadius: 11, background: 'var(--surface2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 18 }}>{l.emoji}</div>
-                            <div style={{ flex: 1 }}>
-                                <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text)' }}>{l.name || m.t.myList}</div>
-                                <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{l.progress}</div>
-                            </div>
-                            {l.active && <span style={{ width: 9, height: 9, borderRadius: '50%', background: ACCENT }} />}
-                        </button>
-                    ))}
-                    <button onClick={create} style={{ border: '1.5px dashed var(--line)', background: 'transparent', borderRadius: 15, padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, cursor: 'pointer', color: 'var(--muted)', fontWeight: 600, fontSize: 14, fontFamily: 'inherit' }}>
-                        <Plus size={16} color="var(--muted)" strokeWidth={2.2} />{m.t.createList}
-                    </button>
-                </div>
+export default function ListSheet({ onClose, createInitially }: { onClose: () => void; createInitially?: boolean }) {
+    const { t, lang, listSummaries } = useHaulModel();
+    const a = actions(lang);
+    const active = listSummaries.find(l => l.active);
+    const [mode, setMode] = useState<'create' | 'rename' | null>(createInitially ? 'create' : null);
+    const [name, setName] = useState('');
+    const [emoji, setEmoji] = useState('🛒');
+    const sync = useContext(SyncPanelContext);
+    const title = mode === 'create' ? t.createList : mode ? a.rename : a.myLists;
+    return <AccessibleDialog title={title} onClose={onClose}>
+        {mode ? <form className="haul-form" onSubmit={event => {
+            event.preventDefault();
+            const value = name.trim();
+            if (!value) return;
+            const store = useShopStore.getState();
+            if (mode === 'create') store.createList(value, emoji);
+            else { store.setListName(value); if (emoji !== active?.emoji) store.setActiveListEmoji(emoji); }
+            onClose();
+        }}>
+            <label className="haul-field">{t.enterListName.replace(/:$/, '')}
+                <input data-autofocus className="haul-input" value={name} onChange={e => setName(e.target.value)} required maxLength={120} />
+            </label>
+            <div className="haul-product-chips">{icons.map(icon => <button key={icon} type="button" className="haul-chip" aria-pressed={emoji === icon} onClick={() => setEmoji(icon)}>{icon}</button>)}</div>
+            <div className="haul-form-actions">
+                <button type="button" className="haul-btn" onClick={onClose}>{t.cancel}</button>
+                <button type="submit" className="haul-btn haul-btn-primary" disabled={!name.trim()}>{mode === 'create' ? t.createList : t.save}</button>
             </div>
-        </div>
-    );
+        </form> : <div className="haul-form haul-list-picker">
+            {listSummaries.map(l => <button key={l.id} className="haul-btn" aria-current={l.active ? 'page' : undefined} onClick={() => {
+                useShopStore.getState().switchList(l.id);
+                onClose();
+            }}>
+                <span aria-hidden="true">{l.emoji}</span><strong>{l.name || t.myList}</strong><small>{l.progress}</small>
+                {l.active && <Check size={18} />}
+            </button>)}
+            <button className="haul-btn haul-btn-quiet" onClick={() => { setName(active?.name || ''); setEmoji(active?.emoji || icons[0]); setMode('rename'); }}><Pencil size={17} />{a.rename}</button>
+            <button className="haul-btn" onClick={() => { onClose(); sync(); }}><Users size={17} />{a.joinList}</button>
+            <button className="haul-btn haul-btn-primary" onClick={() => setMode('create')}><Plus size={17} />{t.createList}</button>
+        </div>}
+    </AccessibleDialog>;
 }

@@ -1,3 +1,4 @@
+import { localId } from '../../lib/localId';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { tt, detectLang, LANGS, type Lang } from '../../data/i18n';
 import {
@@ -191,7 +192,7 @@ export default function ShareView() {
         const quantity = snap?.quantitySupported ? draftQuantity.trim() : undefined;
         setDraftQuantity('');
         const cat = draftCat;
-        const temp: ShareItem = { id: `tmp_${crypto.randomUUID()}`, name, category: cat, checked: false, note: '', quantity };
+        const temp: ShareItem = { id: `tmp_${localId()}`, name, category: cat, checked: false, note: '', quantity };
         pendingIds.current.add(temp.id);
         setBusyItems(new Set(pendingIds.current));
         revision.current++;

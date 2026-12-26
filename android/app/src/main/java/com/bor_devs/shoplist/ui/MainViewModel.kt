@@ -22,17 +22,19 @@ class MainViewModel @Inject constructor(
     private val prefs: SettingsDataStore,
 ) : ViewModel() {
 
+    private val initialSettings = Settings(
+        serverUrl = "", wizardDone = false, theme = ThemeMode.LIGHT,
+        appMode = AppMode.PLANNING, viewMode = ViewMode.LIST, sortOrder = SortOrder.CATEGORY,
+        showCompletedInline = false, notifyOnAdd = true, notifyOnCheck = true,
+        autoClearEnabled = true, autoClearScheduled = 0L, autoClearMinutes = 60,
+        listName = null, syncCode = null, syncRecordId = null, syncHistory = emptyList(),
+        authToken = null, auth = com.bor_devs.shoplist.domain.AuthState(),
+    )
     val settings = prefs.data.stateIn(
         viewModelScope, SharingStarted.Eagerly,
-        Settings(
-            serverUrl = "", wizardDone = false, theme = ThemeMode.LIGHT,
-            appMode = AppMode.PLANNING, viewMode = ViewMode.LIST, sortOrder = SortOrder.CATEGORY,
-            showCompletedInline = false, notifyOnAdd = true, notifyOnCheck = true,
-            autoClearEnabled = true, autoClearScheduled = 0L, autoClearMinutes = 60,
-            listName = null, syncCode = null, syncRecordId = null,
-            syncHistory = emptyList(), authToken = null, auth = com.bor_devs.shoplist.domain.AuthState(),
-        ),
+        initialSettings,
     )
+    val settingsReady = MutableStateFlow(false)
 
     val items = repo.items
     val categories = repo.categories
@@ -68,25 +70,46 @@ class MainViewModel @Inject constructor(
 
     /** A sync code received from a deep link, surfaced to open the join flow. */
     val pendingJoinCode = MutableStateFlow<String?>(null)
+    val suggestedServer = MutableStateFlow<String?>(null)
+    fun showSync() { pendingJoinCode.value = "" }
 
     init {
+        viewModelScope.launch {
+            // Wait only for local preferences. A slow server must never block the UI.
+            try { prefs.snapshot() } finally { settingsReady.value = true }
+        }
         viewModelScope.launch { repo.initialize() }
     }
 
     fun onResume() {
         repo.checkAndAutoClear()
-        repo.refresh() // catch edits missed while backgrounded (realtime may have dropped)
+        repo.setForeground(true)
     }
 
+    fun onPause() = repo.setForeground(false)
     fun refresh() = repo.refresh()
+    val pendingDeletes = repo.pendingDeletes
 
     // ---- Deep links ----
     fun onDeepLink(uriString: String?) {
         viewModelScope.launch {
-            com.bor_devs.shoplist.util.parseServerOverride(uriString)?.let { repo.applyServer(it) }
+            // A link may suggest a host in the first-run wizard. Never detach
+            // an existing server or send its local purchases on link open.
+            val server = com.bor_devs.shoplist.util.parseServerOverride(uriString)
+            if (server != null) suggestedServer.value = server
             val token = com.bor_devs.shoplist.util.parseShareToken(uriString)
-            if (token != null) { repo.openSharedLink(token); return@launch }
-            com.bor_devs.shoplist.util.parseSyncCode(uriString)?.let { pendingJoinCode.value = it }
+            if (token != null) {
+                repo.initialize()
+                if (server == null || server.trimEnd('/') == repo.serverBaseUrl()) repo.openSharedLink(token)
+                return@launch
+            }
+            com.bor_devs.shoplist.util.parseSyncCode(uriString)?.let { code ->
+                pendingJoinCode.value = when {
+                    server != null -> com.bor_devs.shoplist.util.joinLink(server, code)
+                    uriString?.startsWith("http", true) == true -> uriString
+                    else -> code
+                }
+            }
         }
     }
     fun consumePendingCode() { pendingJoinCode.value = null }
@@ -99,6 +122,8 @@ class MainViewModel @Inject constructor(
     fun updateNote(id: String, note: String) = repo.updateNote(id, note)
     fun clearCompleted() = repo.clearCompleted()
     fun removeFromList(id: String) = repo.removeFromList(id)
+    suspend fun undoPurchases(changes: List<com.bor_devs.shoplist.domain.PurchaseChange>, listId: String) =
+        repo.undoPurchases(changes, listId)
     fun addBackToList(id: String) = repo.addBackToList(id)
     fun clearPreviouslyUsed(planning: Boolean) = repo.clearPreviouslyUsed(planning)
     fun setListName(name: String?) = repo.setListName(name)
@@ -110,6 +135,8 @@ class MainViewModel @Inject constructor(
     fun removeCategoryItem(catKey: String, name: String) = repo.removeCategoryItem(catKey, name)
     suspend fun createProduct(name: String, categoryKey: String, quantity: String = "", note: String = "", addToList: Boolean = true, expectedListId: String? = activeListId.value) =
         repo.createProduct(name, categoryKey, quantity, note, addToList, expectedListId)
+    suspend fun addProducts(drafts: List<com.bor_devs.shoplist.domain.QuickDraft>, expectedListId: String = activeListId.value) =
+        repo.addProducts(drafts, expectedListId = expectedListId)
     suspend fun addCatalogProduct(product: com.bor_devs.shoplist.domain.LocalizedItem, categoryKey: String, displayName: String? = null, expectedListId: String? = activeListId.value) =
         repo.addCatalogProduct(product, categoryKey, displayName, expectedListId)
     suspend fun editProduct(itemId: String, name: String, categoryKey: String, quantity: String, note: String, saveToCatalog: Boolean = false, expectedListId: String? = activeListId.value) =
@@ -151,8 +178,7 @@ class MainViewModel @Inject constructor(
     fun deleteList(id: String) = repo.deleteList(id)
     fun setActiveListEmoji(emoji: String) = repo.setActiveListEmoji(emoji)
 
-    suspend fun beginJoin(code: String) = repo.beginJoin(code)
-    fun finishJoin(info: ShopRepository.JoinInfo, replace: Boolean) = repo.finishJoin(info, replace)
+    suspend fun joinByCode(code: String) = repo.joinByCode(code)
     fun rotateCode() = repo.rotateCode()
     fun disconnect() = repo.disconnect()
 

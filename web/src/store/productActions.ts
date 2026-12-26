@@ -1,16 +1,21 @@
+import { batchSize } from '../lib/batch';
+import { localId } from '../lib/localId';
 import type { ShopState } from './shopStore';
-import type { ProductDraft, ProductSaveResult, LocalizedItem, ShopItem, Categories } from '../types';
+import type { ProductDraft, ProductSaveResult, LocalizedItem, ShopItem, Categories, PurchaseChange } from '../types';
 import { pb, normalizeServerUrl } from '../lib/pocketbase';
+import { editItem, pendingItemPatch } from '../lib/itemSync';
 import { enqueueItemUpdate } from '../lib/itemWriteQueue';
 import { canonicalKey } from '../utils/helpers';
 import {
     type CatalogEntry, type CatalogCollection, catalogId, catalogRetryable,
-    matchesProduct, normalizeProductName, pendingCatalogEntries, projectCatalog, sendCatalogEntry, catalogVisibilityKey, sameCatalogEntry,
+    matchesProduct, normalizeProductName, pendingCatalogEntries, projectCatalog, sendCatalogEntry, sendNewCatalogItems, catalogVisibilityKey, sameCatalogEntry,
 } from '../lib/catalogSync';
 
 type Setter = (patch: Partial<ShopState> | ((state: ShopState) => Partial<ShopState>)) => void;
 type Getter = () => ShopState;
 type SnapshotRow = { id: string; collection: CatalogCollection; data: Record<string, string> };
+
+type BatchResult = { results: ProductSaveResult[]; changes: PurchaseChange[]; error?: string };
 
 export interface ProductActions {
     catalogEntries: CatalogEntry[];
@@ -20,6 +25,8 @@ export interface ProductActions {
     quantitySupported: boolean | null;
     quantityCapabilities: Record<string, boolean>;
     createProduct: (draft: ProductDraft) => Promise<ProductSaveResult>;
+    createProducts: (drafts: ProductDraft[]) => BatchResult;
+    undoPurchases: (changes: PurchaseChange[]) => void;
     editProduct: (id: string, draft: ProductDraft & { updateCatalog?: boolean }) => Promise<ProductSaveResult>;
     createCatalogCategory: (name: string, icon: string) => Promise<ProductSaveResult>;
     getCatalogSource: (name: string, category: string) => 'custom' | 'global' | 'none';
@@ -70,14 +77,17 @@ function upsert(entries: CatalogEntry[], state: ShopState, collection: CatalogCo
     return { entries: existing ? entries.map(entry => sameCatalogEntry(entry, existing) ? updated : entry) : [...entries, updated], entry: updated };
 }
 
-function projection(state: ShopState, entries = state.catalogEntries) {
-    const scoped = entries.filter(entry => inScope(entry, state));
+export function catalogStatus(state: ShopState, scoped = entriesFor(state)) {
     const pending = pendingCatalogEntries(scoped);
     const failed = pending.find(entry => entry.blocked);
     const quantityBlocked = Boolean(state.sync.recordId && state.quantitySupported === false && state.items.some(item => (item.id.startsWith('local_') || item.dirty) && item.quantity));
-    return { ...projectCatalog(state.catalogCategories, scoped),
-        catalogSyncStatus: (quantityBlocked || failed ? 'error' : (pending.length || state.items.some(item => item.id.startsWith('local_') || item.dirty)) && state.sync.recordId ? 'pending' : 'saved') as ProductActions['catalogSyncStatus'],
+    return { catalogSyncStatus: (quantityBlocked || failed ? 'error' : (pending.length || state.items.some(item => item.id.startsWith('local_') || item.dirty)) && state.sync.recordId ? 'pending' : 'saved') as ProductActions['catalogSyncStatus'],
         catalogSyncError: quantityBlocked ? 'quantity_unsupported' : failed?.error || null };
+}
+
+function projection(state: ShopState, entries = state.catalogEntries) {
+    const scoped = entries.filter(entry => inScope(entry, state));
+    return { ...projectCatalog(state.catalogCategories, scoped), ...catalogStatus(state, scoped) };
 }
 
 const activeFlushes = new Map<string, Promise<void>>();
@@ -91,6 +101,17 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
     };
     const findCustom = (state: ShopState, name: string, category: string, sourceId?: string) => entriesFor(state).find(entry => entry.collection === 'list_items' && !entry.deleted &&
         (sourceId ? entry.id === sourceId || entry.remoteId === sourceId : entry.data.category_key === category && normalizeProductName(entry.data.name) === normalizeProductName(name)));
+
+    const persistPurchases = (state: ShopState, entries: CatalogEntry[], items: ShopItem[], changed: ShopItem[]) => {
+        saveEntries(entries, { items, sync: { ...state.sync, lastLocalInteraction: Date.now(), syncVersion: state.sync.syncVersion + 1 } });
+        if (!state.sync.recordId) return;
+        for (const item of changed) {
+            if (item.dirty && !item.id.startsWith('local_') && (!item.quantity || state.quantitySupported === true)) {
+                enqueueItemUpdate(item.id, { ...pendingItemPatch(item) });
+            }
+        }
+        void get().flushCatalogChanges();
+    };
 
     return {
         catalogEntries: [], catalogInitializedScopes: [], catalogSyncStatus: 'saved', catalogSyncError: null,
@@ -174,49 +195,96 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
         },
 
         createProduct: async (draft) => {
+            const batch = get().createProducts([draft]);
+            return batch.results[0] ?? { status: 'error', error: batch.error };
+        },
+
+        // Validate and prepare the entire paste before one store commit. In
+        // particular, a bad last line must not save the preceding purchases.
+        createProducts: (drafts) => {
+            const reject = (error: string): BatchResult => ({ error, results: [], changes: [] });
+            if (!drafts.length || drafts.length > 100) return reject('invalid_product');
             try {
                 get().initializeCatalogEntries();
                 const state = get();
-                const name = draft.name.trim().replace(/\s+/g, ' ');
-                let quantity = draft.quantity?.trim() || '';
-                let note = draft.note?.trim() || '';
-                if (!name || name.length > 200 || note.length > 1000 || quantity.length > 80 || !state.categories[draft.category]) return { status: 'error', error: 'invalid_product' };
-                if (quantity && state.sync.recordId && state.quantitySupported !== true) return { status: 'error', error: 'quantity_unsupported' };
-                const known = state.categories[draft.category].items.find(item => matchesProduct(item, name));
                 let entries = state.catalogEntries;
-                let source = findCustom(state, name, draft.category);
-                if (!known) {
-                    const update = upsert(entries, state, 'list_items', { name, category_key: draft.category });
-                    entries = update.entries; source = update.entry;
-                }
-                // An explicit add can make a previously hidden suggestion visible again.
-                for (const hiddenKey of new Set([catalogVisibilityKey(known || name), canonicalKey(known || name)])) {
-                    if (state.disabledProducts.includes(hiddenKey)) entries = upsert(entries, state, 'list_disabled_products', { name: hiddenKey }, true).entries;
-                }
                 let items = state.items;
-                const existing = items.find(item => normalizeProductName(item.name) === normalizeProductName(name));
-                if (draft.quantity === undefined) quantity = existing?.quantity || '';
-                if (draft.note === undefined) note = existing?.note || '';
-                const alreadyActive = existing && existing.inList !== false && !existing.checked;
-                let itemId = existing?.id;
-                const shouldAdd = draft.addToList !== false;
-                if (shouldAdd && !alreadyActive) {
-                    itemId = existing?.id || `local_${crypto.randomUUID()}`;
-                    const item: ShopItem = { ...existing, id: itemId, name, category: draft.category, quantity, note,
-                        inList: true, checked: false, updatedAt: Date.now(), dirty: !itemId.startsWith('local_'),
-                        catalogSourceKind: source ? 'custom' : 'global', catalogSourceId: source?.remoteId || source?.id || (known && typeof known !== 'string' ? known._catalogId : '') || '', catalogSourceCategory: draft.category };
-                    items = existing ? items.map(value => value.id === existing.id ? item : value) : [item, ...items];
+                const changes: PurchaseChange[] = [];
+                const results: ProductSaveResult[] = [];
+                for (const draft of drafts) {
+                    const name = draft.name.trim().replace(/\s+/g, ' ');
+                    const category = state.categories[draft.category];
+                    if (!name || name.length > 200 || !category || (draft.note?.trim().length || 0) > 1000 ||
+                        (draft.quantity?.trim().length || 0) > 80) return reject('invalid_product');
+                    if (draft.quantity?.trim() && state.sync.recordId && state.quantitySupported === false) return reject('quantity_unsupported');
+                    const known = category.items.find(item => matchesProduct(item, name));
+                    const same = (item: ShopItem) => normalizeProductName(item.name) === normalizeProductName(name) ||
+                        !!known && matchesProduct(known, item.name);
+                    const shouldAdd = draft.addToList !== false;
+                    const existing = items.find(item => item.inList !== false && !item.checked && same(item)) ?? items.find(same);
+                    if (shouldAdd && existing && existing.inList !== false && !existing.checked) {
+                        results.push({ status: 'exists', itemId: existing.id });
+                        continue;
+                    }
+                    let source = findCustom({ ...state, catalogEntries: entries }, name, draft.category);
+                    const inCatalog = known || source;
+                    if (!inCatalog) {
+                        const update = upsert(entries, state, 'list_items', { name, category_key: draft.category });
+                        entries = update.entries;
+                        source = update.entry;
+                    }
+                    // An explicit add makes a hidden suggestion visible again.
+                    for (const hiddenKey of new Set([catalogVisibilityKey(known || name), canonicalKey(known || name)])) {
+                        if (state.disabledProducts.includes(hiddenKey)) entries = upsert(entries, state, 'list_disabled_products', { name: hiddenKey }, true).entries;
+                    }
+                    const catalogId = source?.remoteId || source?.id;
+                    if (!shouldAdd) {
+                        results.push({ status: inCatalog ? 'exists' : resultStatus(), catalogId });
+                        continue;
+                    }
+                    const draftItem: ShopItem = {
+                        ...existing, id: existing?.id || `local_${localId()}`, name, category: draft.category,
+                        quantity: draft.quantity?.trim() ?? existing?.quantity ?? '',
+                        note: draft.note?.trim() ?? existing?.note ?? '',
+                        inList: true, checked: false, checkedBy: '', updatedAt: Date.now(),
+                        catalogSourceKind: source ? 'custom' : 'global',
+                        catalogSourceId: catalogId || known?._catalogId || '', catalogSourceCategory: draft.category,
+                    };
+                    const after = existing ? editItem(existing, draftItem) : { ...draftItem, pendingPatch: {} };
+                    items = existing ? items.map(value => value.id === existing.id ? after : value) : [after, ...items];
+                    results.push({ status: resultStatus(), itemId: after.id, catalogId });
+                    changes.push({ before: existing, after });
                 }
-                // Persist catalog, buy entry and outbox together before publishing success.
-                saveEntries(entries, { items, sync: { ...state.sync, lastLocalInteraction: Date.now(), syncVersion: state.sync.syncVersion + 1 } });
-                if (shouldAdd && existing && !alreadyActive && !existing.id.startsWith('local_') && state.sync.recordId && (!quantity || state.quantitySupported === true)) {
-                    const item = items.find(value => value.id === existing.id)!;
-                    enqueueItemUpdate(existing.id, { in_list: true, checked: false, name, category: draft.category, quantity, note,
-                        catalog_source_id: item.catalogSourceId, catalog_source_kind: item.catalogSourceKind, catalog_source_category: item.catalogSourceCategory });
+                if (items !== state.items || entries !== state.catalogEntries) {
+                    persistPurchases(state, entries, items, changes.map(change => change.after));
                 }
-                void get().flushCatalogChanges();
-                return { status: known && (!shouldAdd || alreadyActive) ? 'exists' : resultStatus(), itemId: shouldAdd ? itemId : undefined, catalogId: source?.remoteId || source?.id };
-            } catch { return { status: 'error', error: 'storage_failed' }; }
+                return { changes, results };
+            } catch { return reject('storage_failed'); }
+        },
+
+        undoPurchases: (changes) => {
+            const state = get();
+            const byId = new Map(changes.map(change => [change.after.id, change]));
+            const changed: ShopItem[] = [];
+            const items = state.items.map(item => {
+                const change = byId.get(item.id) ?? byId.get(item.externalId || '');
+                if (!change) return item;
+                const { before, after } = change;
+                if (item.checked !== after.checked || item.inList !== after.inList) return item;
+                // Keep later edits from other devices and any new server id.
+                const category = before && item.category === after.category && before.category !== after.category;
+                const restored = editItem(item, !before ? { inList: false } : {
+                    inList: before.inList !== false, checked: before.checked,
+                    name: item.name === after.name ? before.name : item.name,
+                    quantity: item.quantity === after.quantity ? before.quantity : item.quantity,
+                    note: item.note === after.note ? before.note : item.note,
+                    ...(category ? { category: before.category, catalogSourceId: before.catalogSourceId,
+                        catalogSourceKind: before.catalogSourceKind, catalogSourceCategory: before.catalogSourceCategory } : {}),
+                });
+                changed.push(restored);
+                return restored;
+            });
+            if (changed.length) persistPurchases(state, state.catalogEntries, items, changed);
         },
 
         editProduct: async (id, draft) => {
@@ -228,7 +296,7 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
                 const quantity = draft.quantity?.trim() || '';
                 const note = draft.note?.trim() || '';
                 if (!previous || !name || name.length > 200 || note.length > 1000 || quantity.length > 80 || !state.categories[draft.category]) return { status: 'error', error: 'invalid_product' };
-                if (quantity !== (previous.quantity || '') && quantity && state.sync.recordId && state.quantitySupported !== true) return { status: 'error', error: 'quantity_unsupported' };
+                if (quantity !== (previous.quantity || '') && quantity && state.sync.recordId && state.quantitySupported === false) return { status: 'error', error: 'quantity_unsupported' };
                 if (state.items.some(item => item.id !== id && item.inList !== false && !item.checked && normalizeProductName(item.name) === normalizeProductName(name))) return { status: 'error', error: 'duplicate_product' };
                 let entries = state.catalogEntries;
                 let source = findCustom(state, previous.name, previous.category, previous.catalogSourceId) || findCustom(state, previous.name, previous.category);
@@ -238,11 +306,10 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
                     const update = upsert(entries, state, 'list_items', { name, category_key: draft.category }, false, source?.id);
                     entries = update.entries; source = update.entry;
                 }
-                const updated: ShopItem = { ...previous, name, category: draft.category, quantity, note, updatedAt: Date.now(), dirty: !id.startsWith('local_'),
-                    ...(draft.updateCatalog && source ? { catalogSourceId: source.remoteId || source.id, catalogSourceKind: 'custom' as const, catalogSourceCategory: draft.category } : {}) };
+                const updated = editItem(previous, { name, category: draft.category, quantity, note,
+                    ...(draft.updateCatalog && source ? { catalogSourceId: source.remoteId || source.id, catalogSourceKind: 'custom' as const, catalogSourceCategory: draft.category } : {}) });
                 saveEntries(entries, { items: state.items.map(item => item.id === id ? updated : item), sync: { ...state.sync, lastLocalInteraction: Date.now(), syncVersion: state.sync.syncVersion + 1 } });
-                if (state.sync.recordId && !id.startsWith('local_') && (!quantity || state.quantitySupported === true)) enqueueItemUpdate(id, { name, category: draft.category, quantity, note,
-                    catalog_source_id: updated.catalogSourceId || '', catalog_source_kind: updated.catalogSourceKind || '', catalog_source_category: updated.catalogSourceCategory || '' });
+                if (state.sync.recordId && updated.dirty && (!quantity || state.quantitySupported === true)) enqueueItemUpdate(id, { ...pendingItemPatch(updated) });
                 void get().flushCatalogChanges();
                 return { status: resultStatus(), itemId: id, catalogId: source?.remoteId || source?.id };
             } catch { return { status: 'error', error: 'storage_failed' }; }
@@ -328,13 +395,36 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
             const isCurrent = () => pb === client && (client.authStore?.record?.id || '') === principal && get().activeListId === listId && get().sync.recordId === recordId && catalogOrigin(get()) === origin && get().sync.connected;
             const run = async () => {
                 let rounds = 0;
+                let batchSupported = true;
                 while (isCurrent() && rounds++ < 100) {
                     const scoped = entriesFor(get());
-                    const entry = pendingCatalogEntries(scoped).filter(value => !value.blocked && (!value.retryAt || value.retryAt <= Date.now()) &&
+                    const ready = pendingCatalogEntries(scoped).filter(value => !value.blocked && (!value.retryAt || value.retryAt <= Date.now()) &&
                         (value.collection !== 'list_items' || !scoped.some(category => category.collection === 'list_categories' && category.data.key === value.data.category_key && category.revision > category.acknowledged && !category.deleted)))
-                        .sort((a, b) => (a.collection === 'list_categories' ? -1 : 1) - (b.collection === 'list_categories' ? -1 : 1))[0];
+                        .sort((a, b) => (a.collection === 'list_categories' ? -1 : 1) - (b.collection === 'list_categories' ? -1 : 1));
+                    const entry = ready[0];
                     if (!entry) break;
+                    const fresh = batchSupported && entry.collection === 'list_items'
+                        ? ready.filter(row => row.collection === 'list_items' && !row.remoteId && !row.deleted && !row.acknowledged).slice(0, batchSize(client))
+                        : [];
+                    let attempted = [entry];
                     try {
+                        if (fresh.length > 1) {
+                            attempted = fresh;
+                            if (await sendNewCatalogItems(fresh, recordId, client)) {
+                                const sent = new Map(fresh.map(row => [row.id, row]));
+                                const current = get();
+                                const entries = current.catalogEntries.map(value => {
+                                    const row = sent.get(value.id);
+                                    if (!row || !sameCatalogEntry(row, value)) return value;
+                                    return { ...value, remoteId: row.id, acknowledged: Math.max(value.acknowledged, row.revision),
+                                        attempts: 0, retryAt: undefined, error: undefined, blocked: false, modifiedAt: Date.now() };
+                                });
+                                set({ catalogEntries: entries, ...(isCurrent() ? projection(current, entries) : {}) });
+                                continue;
+                            }
+                            batchSupported = false;
+                            attempted = [entry];
+                        }
                         const remoteId = await sendCatalogEntry(entry, recordId, client);
                         const current = get();
                         // Update only the captured entity, even if another list is now active.
@@ -359,7 +449,7 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
                             }
                         }
                         const remapItems = (items: ShopItem[]) => !hasAlias ? items : items.map(item => item.catalogSourceKind === 'custom' && aliases.has(item.catalogSourceId || '')
-                            ? { ...item, catalogSourceId: remoteId!, dirty: !item.id.startsWith('local_') } : item);
+                            ? editItem(item, { catalogSourceId: remoteId! }) : item);
                         const remapVisibility = (keys: string[] | undefined) => !hasAlias || !keys ? keys : [...new Set(keys.map(value => aliasKeys.has(value) ? targetKey : value))];
                         const remapCategories = (categories: Categories | undefined): Categories | undefined => !hasAlias || !categories ? categories : Object.fromEntries(Object.entries(categories).map(([key, category]) => [key, {
                             ...category, items: category.items.map(item => typeof item !== 'string' && item._catalogKind === 'custom' && aliases.has(item._catalogId || '') ? { ...item, _catalogId: remoteId! } : item),
@@ -386,12 +476,12 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
                             ...(isCurrent() ? projection({ ...current, items: activeOwner ? remapItems(current.items) : current.items }, entries) : {}) });
                     } catch (error) {
                         const transient = catalogRetryable(error);
-                        const attempts = entry.attempts + 1;
-                        const delay = Math.min(60000, 1000 * 2 ** Math.min(attempts - 1, 6));
+                        const attempts = Math.max(...attempted.map(value => value.attempts)) + 1;
                         const status = (error as { status?: number }).status;
+                        const delay = Math.min(60000, Math.max(status === 429 ? 5000 : 0, 1000 * 2 ** Math.min(attempts - 1, 6)));
                         const message = status === 401 || status === 403 ? 'permission_denied' : transient ? 'sync_pending' : 'catalog_rejected';
                         const current = get();
-                        const entries = current.catalogEntries.map(value => sameCatalogEntry(value, entry) && value.revision === entry.revision
+                        const entries = current.catalogEntries.map(value => attempted.some(row => sameCatalogEntry(value, row) && value.revision === row.revision)
                             ? { ...value, attempts, retryAt: transient ? Date.now() + delay : undefined, error: message, blocked: !transient } : value);
                         set({ catalogEntries: entries, ...(isCurrent() ? projection(current, entries) : {}) });
                         if (transient && isCurrent()) retryTimers.set(key, setTimeout(() => { retryTimers.delete(key); void get().flushCatalogChanges(); }, delay));

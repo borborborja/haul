@@ -1,6 +1,8 @@
 package com.bor_devs.shoplist.data.remote
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -9,6 +11,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
@@ -34,16 +38,27 @@ class PocketBaseClient @Inject constructor(
     private val http: OkHttpClient,
     val json: Json,
 ) {
-    @Volatile var baseUrl: String = ""
+    // Snapshot the origin and its credentials together, before dispatching
+    // to the IO pool. A server change must never retarget an in-flight write.
+    internal data class Endpoint(val baseUrl: String, val token: String?)
+    @Volatile internal var endpoint = Endpoint("", null)
         private set
-
-    @Volatile var token: String? = null
-        private set
+    val baseUrl get() = endpoint.baseUrl
+    val token get() = endpoint.token
 
     val hasServer: Boolean get() = baseUrl.isNotBlank()
 
-    fun setBaseUrl(url: String) { baseUrl = url.trim().trimEnd('/') }
-    fun setToken(t: String?) { token = t }
+    @Volatile private var legacyOrigin: String? = null
+    @Volatile private var legacyPresence: String? = null
+    val createBatchSize: Int get() = if (legacyOrigin == baseUrl) 15 else 100
+
+    @Synchronized fun setBaseUrl(url: String) {
+        val clean = url.trim().trimEnd('/')
+        if (clean != baseUrl) endpoint = Endpoint(clean, null)
+        legacyOrigin = null
+        legacyPresence = null
+    }
+    @Synchronized fun setToken(t: String?) { endpoint = endpoint.copy(token = t) }
 
     private val jsonMedia = "application/json".toMediaType()
 
@@ -51,8 +66,7 @@ class PocketBaseClient @Inject constructor(
 
     suspend fun health(serverOverride: String? = null): Boolean = try {
         val base = (serverOverride ?: baseUrl).trim().trimEnd('/')
-        rawGet("$base/api/shoplist/health", auth = false)
-        true
+        decode<HealthResponse>(rawGet("$base/api/shoplist/health", auth = false)).status == "ok"
     } catch (_: Exception) {
         false
     }
@@ -99,8 +113,66 @@ class PocketBaseClient @Inject constructor(
     suspend fun rotateCode(listId: String): RotateCodeResponse =
         decode(request("POST", "/api/shoplist/lists/$listId/rotate-code", JsonObject(emptyMap())))
 
-    suspend fun presence(listId: String): List<PresenceDto> =
-        decode(request("GET", "/api/shoplist/lists/$listId/presence"))
+    suspend fun presence(listId: String, userId: String, code: String?): List<PresenceDto> {
+        val origin = baseUrl
+        val path = "/api/shoplist/lists/$listId/presence"
+        if (legacyPresence != origin) {
+            try { return decode(request("POST", path)) }
+            catch (e: PbException) {
+                if (e.status !in listOf(404, 405) || origin != baseUrl) throw e
+                legacyPresence = origin
+            }
+        }
+        if (code != null) request("PATCH", "/api/collections/users/records/$userId", buildJsonObject {
+            put("current_list", code)
+            put("last_active_at", java.time.Instant.now().toString())
+        })
+        return decode(request("GET", path))
+    }
+
+    /** Never treat a network or permission failure as an empty list. */
+    suspend fun getListChanges(id: String, cursor: String): ListChanges {
+        val origin = baseUrl
+        if (legacyOrigin != origin) {
+            val suffix = if (cursor.isEmpty()) "" else "?since=" + enc(cursor)
+            try {
+                val raw = request("GET", "/api/shoplist/lists/$id/sync$suffix")
+                // v1.13's SPA handler serves index.html with HTTP 200 on
+                // unknown GETs. Invalid JSON and permission errors still fail.
+                if (raw.trimStart().startsWith("<!doctype html", ignoreCase = true)) {
+                    check(origin == baseUrl)
+                    legacyOrigin = origin
+                } else {
+                    val changes = decode<ListChanges>(raw)
+                    check(changes.cursor.isNotEmpty() && (cursor.isNotEmpty() || changes.full))
+                    return changes.checkList(id)
+                }
+            } catch (e: PbException) {
+                if (!e.isNotFound || origin != baseUrl) throw e
+                legacyOrigin = origin
+            }
+        }
+        return coroutineScope {
+            val meta = async { getList(id) }
+            val items = async { getItems(id) }
+            val categories = async { getListCategories(id) }
+            val products = async { getListItems(id) }
+            val disabledProducts = async { getListDisabledProducts(id) }
+            val disabledCategories = async { getListDisabledCategories(id) }
+            ListChanges(true, "", meta.await(), items.await(), emptyList(), ListCatalog(
+                categories.await(), products.await(), disabledProducts.await(), disabledCategories.await(),
+            )).checkList(id)
+        }
+    }
+
+    private fun ListChanges.checkList(id: String): ListChanges {
+        check(list.id == id && (!full || catalog != null) && items.all { it.list == id && it.id.isNotBlank() } &&
+            (catalog == null || (catalog.categories.all { it.list == id } && catalog.products.all { it.list == id } &&
+                catalog.disabledProducts.all { it.list == id } && catalog.disabledCategories.all { it.list == id }))) {
+            "Invalid list snapshot"
+        }
+        return this
+    }
 
     // ---- Public link sharing (owner-only management) ----
 
@@ -164,14 +236,15 @@ class PocketBaseClient @Inject constructor(
 
     // ---- Avatar (multipart upload + color) ----
 
-    suspend fun uploadAvatar(userId: String, bytes: ByteArray, filename: String, mime: String): UserRecord =
-        withContext(Dispatchers.IO) {
-            if (baseUrl.isBlank()) throw PbException(0, "No server configured")
+    suspend fun uploadAvatar(userId: String, bytes: ByteArray, filename: String, mime: String): UserRecord {
+        val target = endpoint
+        return withContext(Dispatchers.IO) {
+            if (target.baseUrl.isBlank()) throw PbException(0, "No server configured")
             val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart("avatar", filename, bytes.toRequestBody(mime.toMediaType()))
                 .build()
-            val builder = Request.Builder().url("$baseUrl/api/collections/users/records/$userId").patch(multipart)
-            token?.let { builder.header("Authorization", it) }
+            val builder = Request.Builder().url("${target.baseUrl}/api/collections/users/records/$userId").patch(multipart)
+            target.token?.let { builder.header("Authorization", it) }
             http.newCall(builder.build()).execute().use { resp ->
                 val text = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) throw PbException(resp.code, "HTTP ${resp.code}", text)
@@ -179,10 +252,15 @@ class PocketBaseClient @Inject constructor(
             }
         }
 
+    }
+
     suspend fun setAvatarColor(userId: String, color: String): UserRecord =
         decode(request("PATCH", "/api/collections/users/records/$userId", buildJsonObject { put("avatar_color", color) }))
 
     // ---- Collection CRUD ----
+
+    suspend fun getItem(id: String): ItemRecord =
+        decode(request("GET", "/api/collections/shopping_items/records/$id"))
 
     suspend fun getItems(listId: String): List<ItemRecord> =
         listRecords<ItemRecord>("shopping_items", filter = "list = \"$listId\"", sort = "-created").items
@@ -265,32 +343,57 @@ class PocketBaseClient @Inject constructor(
         request("DELETE", "/api/collections/list_disabled_categories/records/$id")
     }
 
-    /** Batch PATCH multiple items with the same body. Returns false if batch unsupported. */
-    suspend fun batchUpdateItems(ids: List<String>, body: JsonObject): Boolean =
-        batch(ids.map { "PATCH" to "/api/collections/shopping_items/records/$it" }, body)
+    /** Batch PATCH multiple items with the same body. */
+    suspend fun batchUpdateItems(ids: List<String>, body: JsonObject): List<ItemRecord> =
+        itemBatch(ids.map { it to body })
 
     suspend fun batchDeleteItems(ids: List<String>): Boolean =
         batch(ids.map { "DELETE" to "/api/collections/shopping_items/records/$it" }, null)
 
-    suspend fun batchCreateItems(bodies: List<JsonObject>): List<ItemRecord> {
+    suspend fun batchCreateItems(bodies: List<JsonObject>): List<ItemRecord> =
+        itemBatch(bodies.map { null to it })
+
+    private suspend fun itemBatch(requests: List<Pair<String?, JsonObject>>): List<ItemRecord> =
+        recordBatch("shopping_items", requests, endpoint).map { json.decodeFromJsonElement(ItemRecord.serializer(), it) }
+
+    /** A catalog batch can be replayed after a lost response. Every row must
+     * be acknowledged under its original list and stable client-assigned id. */
+    internal suspend fun createCatalogBatch(
+        listId: String, rows: List<Pair<String, JsonObject>>, target: Endpoint,
+    ) {
+        val requests = rows.map { (id, data) -> null to buildJsonObject {
+            put("id", id)
+            put("list", listId)
+            put("name", data.getValue("name"))
+            put("category_key", data.getValue("category_key"))
+        } }
+        val results = recordBatch("list_items", requests, target)
+        results.forEachIndexed { index, body ->
+            val item = json.decodeFromJsonElement(ListItemRecord.serializer(), body)
+            check(item.id == rows[index].first && item.list == listId) { "Invalid catalog batch response" }
+        }
+    }
+
+    private suspend fun recordBatch(
+        collection: String, requests: List<Pair<String?, JsonObject>>, target: Endpoint,
+    ): List<JsonElement> {
         val payload = buildJsonObject {
             put("requests", buildJsonArray {
-                bodies.forEach { b ->
+                requests.forEach { (id, b) ->
                     add(buildJsonObject {
-                        put("method", "POST")
-                        put("url", "/api/collections/shopping_items/records")
+                        put("method", if (id == null) "POST" else "PATCH")
+                        put("url", "/api/collections/$collection/records" + (id?.let { "/$it" } ?: ""))
                         put("body", b)
                     })
                 }
             })
         }
-        val resp = request("POST", "/api/batch", payload)
-        val arr = json.parseToJsonElement(resp) as? JsonArray ?: return emptyList()
-        return arr.mapNotNull { el ->
-            val obj = el as? JsonObject ?: return@mapNotNull null
-            val bodyEl = obj["body"] ?: return@mapNotNull null
-            runCatching { json.decodeFromJsonElement(ItemRecord.serializer(), bodyEl) }.getOrNull()
+        val resp = withContext(Dispatchers.IO) {
+            execute("POST", target.baseUrl + "/api/batch", payload, true, target.token)
         }
+        val results = json.decodeFromString<JsonArray>(resp)
+        check(results.size == requests.size) { "Incomplete batch response" }
+        return results.map { (it as JsonObject).getValue("body") }
     }
 
     private suspend fun batch(reqs: List<Pair<String, String>>, body: JsonObject?): Boolean {
@@ -353,16 +456,19 @@ class PocketBaseClient @Inject constructor(
         path: String,
         body: JsonElement? = null,
         auth: Boolean = true,
-    ): String = withContext(Dispatchers.IO) {
-        if (baseUrl.isBlank()) throw PbException(0, "No server configured")
-        val url = if (path.startsWith("http")) path else baseUrl + path
-        execute(method, url, body, auth)
+    ): String {
+        val target = endpoint
+        if (target.baseUrl.isBlank()) throw PbException(0, "No server configured")
+        require(path.startsWith('/')) { "Expected a relative API path" }
+        return withContext(Dispatchers.IO) {
+            execute(method, target.baseUrl + path, body, auth, target.token)
+        }
     }
 
     private suspend fun rawGet(url: String, auth: Boolean): String =
-        withContext(Dispatchers.IO) { execute("GET", url, null, auth) }
+        withContext(Dispatchers.IO) { execute("GET", url, null, auth, null) }
 
-    private fun execute(method: String, url: String, body: JsonElement?, auth: Boolean, authToken: String? = token): String {
+    private fun execute(method: String, url: String, body: JsonElement?, auth: Boolean, authToken: String?): String {
         val httpUrl = url.toHttpUrlOrNull() ?: throw PbException(0, "Invalid URL: $url")
         val reqBody = body?.let { json.encodeToString(JsonElement.serializer(), it).toRequestBody(jsonMedia) }
         val builder = Request.Builder().url(httpUrl)
@@ -376,7 +482,20 @@ class PocketBaseClient @Inject constructor(
         if (auth) authToken?.let { builder.header("Authorization", it) }
         http.newCall(builder.build()).execute().use { resp ->
             val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw PbException(resp.code, "HTTP ${resp.code} for $url", text)
+            if (!resp.isSuccessful) {
+                // PocketBase wraps a subrequest's 429/5xx in HTTP 400. Do
+                // not turn a throttled paste into dozens of single writes.
+                val nested = if (resp.code == 400 && httpUrl.encodedPath.endsWith("/api/batch")) runCatching {
+                    val data = json.decodeFromString<JsonObject>(text)["data"] as? JsonObject
+                    val requests = data?.get("requests") as? JsonObject
+                    requests?.values?.firstNotNullOfOrNull { row ->
+                        val failure = (row as? JsonObject)?.get("response") as? JsonObject
+                        failure?.get("status")?.jsonPrimitive?.intOrNull?.takeIf { it !in setOf(400, 404, 405, 409, 413) }
+                    }
+                }.getOrNull() else null
+                val code = nested ?: resp.code
+                throw PbException(code, "HTTP $code for $url", text)
+            }
             return text
         }
     }

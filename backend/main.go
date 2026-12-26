@@ -58,6 +58,7 @@ func configureSettings(app core.App) {
 		}
 		settings := e.App.Settings()
 		settings.RateLimits.Enabled = true
+		configureListBatches(&settings.RateLimits)
 		settings.Meta.AppName = envOr("APP_NAME", "ShoppingList")
 
 		// Batch API: lets clients clear/delete many items in one request
@@ -84,11 +85,29 @@ func configureSettings(app core.App) {
 	})
 }
 
+// PocketBase applies create limits to every operation inside a batch. Keep
+// its other defaults and any operator-defined limits intact. A member can
+// paste 100 rows plus a few ordinary edits in the same five-second window.
+func configureListBatches(limits *core.RateLimitsConfig) {
+	for _, collection := range []string{"shopping_items", "list_items"} {
+		label := collection + ":create"
+		rule, ok := limits.FindRateLimitRule([]string{label, "*:create"},
+			core.RateLimitRuleAudienceAuth, core.RateLimitRuleAudienceAll)
+		if !ok || rule.Label != "*:create" || rule.Audience != core.RateLimitRuleAudienceAll ||
+			rule.Duration != 5 || rule.MaxRequests != 20 {
+			continue
+		}
+		limits.Rules = append(limits.Rules, core.RateLimitRule{
+			Label: label, Audience: core.RateLimitRuleAudienceAuth, Duration: 5, MaxRequests: 120,
+		})
+	}
+}
+
 func registerRoutes(app core.App, publicDir string) {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
 		Func: func(e *core.ServeEvent) error {
 			e.Router.GET("/api/shoplist/health", func(e *core.RequestEvent) error {
-				return e.JSON(http.StatusOK, map[string]any{"status": "ok", "supports_quantity": true})
+				return e.JSON(http.StatusOK, map[string]any{"status": "ok", "supports_quantity": true, "supports_delta_sync": true})
 			})
 
 			e.Router.GET("/api/shoplist/setup", setupStatus)
@@ -98,7 +117,9 @@ func registerRoutes(app core.App, publicDir string) {
 			e.Router.POST("/api/shoplist/lists", createList).Bind(apis.RequireAuth("users"))
 			e.Router.POST("/api/shoplist/lists/join", joinList).Bind(apis.RequireAuth("users"))
 			e.Router.POST("/api/shoplist/lists/{id}/rotate-code", rotateCode).Bind(apis.RequireAuth("users"))
+			e.Router.GET("/api/shoplist/lists/{id}/sync", syncList).Bind(apis.RequireAuth("users"))
 			e.Router.GET("/api/shoplist/lists/{id}/presence", listPresence).Bind(apis.RequireAuth("users"))
+			e.Router.POST("/api/shoplist/lists/{id}/presence", listPresence).Bind(apis.RequireAuth("users"))
 
 			// Public link sharing: owner-only management + unauthenticated
 			// access gated by the opaque share token (see share.go).
@@ -152,6 +173,7 @@ func protectAccountTypes(app core.App) {
 		return e.Next()
 	})
 	app.OnRecordUpdateRequest("shopping_lists").BindFunc(func(e *core.RecordRequestEvent) error {
+		e.Record.IgnoreUnchangedFields(true)
 		original := e.Record.Original()
 		if e.Record.GetString("owner") != original.GetString("owner") ||
 			e.Record.GetString("invite_code") != original.GetString("invite_code") ||
@@ -605,13 +627,29 @@ func listPresence(e *core.RequestEvent) error {
 		return apis.NewNotFoundError("List not found.", nil)
 	}
 
-	cutoff := time.Now().Add(-90 * time.Second).UTC().Format("2006-01-02 15:04:05.000Z")
-	users, err := e.App.FindRecordsByFilter(
-		"users",
-		"current_list = {:code} && last_active_at > {:cutoff}",
-		"-last_active_at", 50, 0,
-		dbx.Params{"code": list.GetString("invite_code"), "cutoff": cutoff},
-	)
+	// Record activity against the list id, not its invitation secret. Older
+	// apps still use the invite code. Only show current members in either case.
+	e.Response.Header().Set("Cache-Control", "private, no-store")
+	now := time.Now().UTC()
+	if e.Request.Method == http.MethodPost && (e.Auth.GetString("current_list") != listId ||
+		now.Sub(e.Auth.GetDateTime("last_active_at").Time()) > 20*time.Second) {
+		e.Auth.IgnoreUnchangedFields(true)
+		e.Auth.Set("current_list", listId)
+		e.Auth.Set("last_active_at", now)
+		if err := e.App.Save(e.Auth); err != nil {
+			return apis.NewBadRequestError("Could not update presence.", err)
+		}
+	}
+	users := []*core.Record{}
+	current := []any{listId}
+	if code := list.GetString("invite_code"); code != "" {
+		current = append(current, code)
+	}
+	err = e.App.RecordQuery("users").
+		AndWhere(dbx.In("current_list", current...)).
+		AndWhere(dbx.NewExp("last_active_at > {:cutoff} AND id IN (SELECT user FROM list_members WHERE list = {:list})",
+			dbx.Params{"cutoff": now.Add(-90 * time.Second).Format("2006-01-02 15:04:05.000Z"), "list": listId})).
+		OrderBy("last_active_at DESC").Limit(50).All(&users)
 	if err != nil {
 		return apis.NewBadRequestError("Could not load presence.", err)
 	}

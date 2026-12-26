@@ -2,6 +2,7 @@ package com.bor_devs.shoplist.util
 
 import android.content.Context
 import android.content.Intent
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 /** Opens the Android share sheet with a join link/code. */
 fun shareText(context: Context, subject: String, text: String) {
@@ -16,7 +17,20 @@ fun shareText(context: Context, subject: String, text: String) {
 }
 
 /** Builds the deep-link URL for a sync code (matches the web app links). */
-fun joinLink(code: String): String = "https://shoppinglist.bor-devs.app/?c=$code"
+fun joinLink(server: String, code: String): String = server.trimEnd('/') + "/?c=" + code
+
+/** Only accept links from the user's configured instance. */
+fun invitationCode(input: String, server: String): String? {
+    val text = input.trim()
+    val code = if (text.startsWith("http://", true) || text.startsWith("https://", true)) {
+        val link = text.toHttpUrlOrNull() ?: return null
+        val base = server.toHttpUrlOrNull() ?: return null
+        if (link.scheme != base.scheme || link.host != base.host || link.port != base.port ||
+            link.encodedPath.trimEnd('/') != base.encodedPath.trimEnd('/')) return null
+        link.queryParameter("c") ?: link.queryParameter("code") ?: return null
+    } else text
+    return code.replace(Regex("[\\s-]"), "").uppercase().takeIf { it.matches(Regex("[A-Z0-9]{10}")) }
+}
 
 /** Parses a sync code from a deep-link URI (shoppinglist://...?c= or https://.../?c=). */
 fun parseSyncCode(uriString: String?): String? {

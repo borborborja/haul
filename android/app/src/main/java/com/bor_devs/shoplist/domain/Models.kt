@@ -47,6 +47,7 @@ data class ShopItem(
     val updatedAt: Long = 0,
     /** A write was permanently rejected; resend on next (re)connect. */
     val dirty: Boolean = false,
+    val externalId: String = "",
     /** Name of who added the item / who bought (checked) it. */
     val addedBy: String = "",
     val checkedBy: String = "",
@@ -108,6 +109,8 @@ data class SyncHistoryItem(
     val lastUsed: Long = 0,
 )
 
+enum class Transport { LOCAL, CONNECTING, LIVE, POLLING, OFFLINE, RETRYING, ERROR }
+
 data class SyncState(
     val connected: Boolean = false,
     val code: String? = null,
@@ -115,6 +118,8 @@ data class SyncState(
     val msg: String = "",
     val msgType: MsgType = MsgType.INFO,
     val syncHistory: List<SyncHistoryItem> = emptyList(),
+    val transport: Transport = Transport.LOCAL,
+    val lastSync: Long = 0,
 )
 
 enum class MsgType { INFO, SUCCESS, ERROR }

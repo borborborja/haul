@@ -1,0 +1,239 @@
+package com.bor_devs.shoplist.ui.components
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.bor_devs.shoplist.data.remote.PbException
+import com.bor_devs.shoplist.domain.Transport
+import com.bor_devs.shoplist.ui.MainViewModel
+import com.bor_devs.shoplist.ui.i18n.*
+import com.bor_devs.shoplist.util.invitationCode
+import com.bor_devs.shoplist.util.joinLink
+import com.bor_devs.shoplist.util.shareText
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.DateFormat
+import java.util.Date
+
+private data class SyncDisplay(val label: String, val state: Transport, val pending: Int)
+
+@Composable
+private fun syncDisplay(vm: MainViewModel): SyncDisplay {
+    val a = actions(LocalAppLang.current)
+    val sync by vm.sync.collectAsState()
+    val settings by vm.settings.collectAsState()
+    val items by vm.items.collectAsState()
+    val deletes by vm.pendingDeletes.collectAsState()
+    val catalog by vm.catalogPendingCount.collectAsState()
+    val error by vm.catalogSyncError.collectAsState()
+    val guest by vm.isGuest.collectAsState()
+    val list = settings.lists.find { it.id == settings.activeListId }
+    val local = settings.serverUrl.isBlank() || list?.autoSync == false && sync.recordId == null
+    val pending = if (local || guest) 0 else deletes + catalog + items.count { it.dirty || it.id.startsWith("local_") } +
+        (if (list?.pendingEmoji == true || list?.pendingName == true) 1 else 0)
+    val state = when {
+        local -> Transport.LOCAL
+        sync.transport == Transport.OFFLINE -> Transport.OFFLINE
+        !guest && error != null -> Transport.ERROR
+        else -> sync.transport
+    }
+    val label = when {
+        state == Transport.OFFLINE -> a.offline
+        state == Transport.ERROR -> a.syncError
+        state == Transport.RETRYING -> a.retrying
+        state == Transport.CONNECTING || pending > 0 -> a.connecting
+        state == Transport.LIVE -> a.synced
+        state == Transport.POLLING -> a.polling
+        else -> a.share
+    }
+    return SyncDisplay(label, state, pending)
+}
+
+@Composable
+fun SyncButton(vm: MainViewModel) {
+    val a = actions(LocalAppLang.current)
+    val (label, state, pending) = syncDisplay(vm)
+    val icon = when {
+        state == Transport.ERROR -> Icons.Default.ErrorOutline
+        state == Transport.OFFLINE -> Icons.Default.CloudOff
+        state == Transport.RETRYING || state == Transport.CONNECTING || pending > 0 -> Icons.Default.Sync
+        state == Transport.LIVE -> Icons.Default.CloudDone
+        else -> Icons.Default.Share
+    }
+    val colors = MaterialTheme.colorScheme
+    val count = if (pending == 0) "" else " · $pending"
+    Surface(onClick = vm::showSync, shape = RoundedCornerShape(14.dp),
+        color = if (state == Transport.ERROR) colors.errorContainer else colors.primary.copy(alpha = .14f),
+        contentColor = if (state == Transport.ERROR) colors.onErrorContainer else colors.onSurface,
+        modifier = Modifier.widthIn(max = 146.dp).heightIn(min = 46.dp)) {
+        Row(Modifier.padding(horizontal = 10.dp).clearAndSetSemantics { contentDescription = a.syncTitle + " · " + label + count },
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(icon, null, Modifier.size(18.dp))
+            Text(label + count, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SyncSheet(vm: MainViewModel, initial: String, onSettings: () -> Unit, onDismiss: () -> Unit) {
+    val t = LocalStrings.current
+    val p = productStrings()
+    val a = actions(LocalAppLang.current)
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    val settings by vm.settings.collectAsState()
+    val guest by vm.isGuest.collectAsState()
+    val sync by vm.sync.collectAsState()
+    val issue by vm.catalogSyncError.collectAsState()
+    val refreshing by vm.refreshing.collectAsState()
+    val others by vm.activeUsers.collectAsState()
+    val (label, state, pending) = syncDisplay(vm)
+    val code = sync.code?.takeIf { !guest && it.isNotBlank() }
+    val server = settings.serverUrl
+    var input by rememberSaveable(initial) { mutableStateOf(initial) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var copied by remember(code) { mutableStateOf("") }
+    var qr by remember(code) { mutableStateOf(false) }
+    fun copy(value: String) {
+        clipboard.setText(AnnotatedString(value))
+        copied = value
+    }
+    fun join() {
+        val normalized = invitationCode(input, server)
+        if (normalized == null) { error = a.invalidCode; return }
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                if (vm.joinByCode(normalized)) onDismiss() else error = t.connectionFail
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                error = if ((e as? PbException)?.status in listOf(400, 404)) a.codeNotFound else t.connectionFail
+            } finally { busy = false }
+        }
+    }
+
+    val joinSection: @Composable () -> Unit = {
+        Text(a.joinList, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        OutlinedTextField(input, { input = it; error = null }, enabled = !busy, singleLine = true,
+            modifier = Modifier.fillMaxWidth(), label = { Text(a.codeHint) },
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+            isError = error != null)
+        Text(a.joinHelp, style = MaterialTheme.typography.bodySmall)
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Button(onClick = ::join, enabled = !busy && input.isNotBlank() && state != Transport.OFFLINE,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (busy) a.connecting else t.join)
+        }
+    }
+
+    ModalBottomSheet(onDismissRequest = { if (!busy) onDismiss() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(a.syncTitle, Modifier.weight(1f), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Default.Close, t.cancel) }
+            }
+            if (server.isBlank()) {
+                Text(a.serverNeeded)
+                Button(onClick = { onDismiss(); onSettings() }) { Text(t.settings) }
+                return@Column
+            }
+            if (initial.isNotBlank()) joinSection()
+            Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Text(settings.listName ?: t.myList, fontWeight = FontWeight.Bold)
+                    Text(when {
+                        guest -> t.guestBanner
+                        state == Transport.LOCAL -> t.localMode
+                        else -> label
+                    }, style = MaterialTheme.typography.bodyMedium)
+                    if (sync.lastSync > 0) Text(a.lastSync + " · " + DateFormat.getTimeInstance().format(Date(sync.lastSync)), style = MaterialTheme.typography.bodySmall)
+                    if (pending > 0) Text(a.pending.replace("{n}", pending.toString()) + " · " + a.savedHere, style = MaterialTheme.typography.bodySmall)
+                    if (issue != null && !guest) Text(p.commandError(issue), color = MaterialTheme.colorScheme.error)
+                    if (others.isNotEmpty() && state == Transport.LIVE) Text(a.present + " · " + others.joinToString { it.username }, style = MaterialTheme.typography.bodySmall)
+                    if (sync.recordId != null || pending > 0) OutlinedButton(onClick = { vm.refresh() }, enabled = !refreshing && state != Transport.OFFLINE) {
+                        Icon(Icons.Default.Refresh, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (refreshing) a.connecting else a.syncNow)
+                    }
+                }
+            }
+            if (code != null) {
+                val link = joinLink(server, code)
+                Text(a.pair, fontWeight = FontWeight.Bold)
+                Surface(onClick = { copy(code) }, shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.primary.copy(alpha = .15f)) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(code.chunked(5).joinToString(" "), Modifier.weight(1f), fontFamily = FontFamily.Monospace, fontSize = 21.sp, letterSpacing = 1.sp)
+                        Icon(if (copied == code) Icons.Default.Check else Icons.Default.ContentCopy, a.copyCode)
+                    }
+                }
+                Text(a.shareHelp, style = MaterialTheme.typography.bodySmall)
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { copy(link) }, modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) {
+                        Text(if (copied == link) a.copied else t.copyLink)
+                    }
+                    FilledTonalButton(onClick = { shareText(context, settings.listName ?: t.myList, link) },
+                        modifier = Modifier.weight(1f), contentPadding = PaddingValues(8.dp)) { Text(a.share) }
+                    IconButton(onClick = { qr = !qr }) { Icon(Icons.Default.QrCode, a.scan) }
+                }
+                if (qr) InviteQr(link, a.scan, Modifier.align(Alignment.CenterHorizontally))
+            } else if (!guest && sync.recordId == null) {
+                Button(onClick = { vm.createList(settings.listName.orEmpty()) }, modifier = Modifier.fillMaxWidth(),
+                    enabled = state != Transport.CONNECTING && state != Transport.OFFLINE && !busy) { Text(a.createCode) }
+            } else if (!guest) Text(a.noCode, style = MaterialTheme.typography.bodySmall)
+            if (initial.isBlank()) joinSection()
+        }
+    }
+}
+
+@Composable
+private fun InviteQr(link: String, hint: String, modifier: Modifier) {
+    var bitmap by remember(link) { mutableStateOf<Bitmap?>(null) }
+    LaunchedEffect(link) {
+        bitmap = withContext(Dispatchers.Default) {
+            runCatching {
+                val matrix = QRCodeWriter().encode(link, BarcodeFormat.QR_CODE, 600, 600)
+                val pixels = IntArray(matrix.width * matrix.height) {
+                    if (matrix[it % matrix.width, it / matrix.width]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+                }
+                Bitmap.createBitmap(pixels, matrix.width, matrix.height, Bitmap.Config.RGB_565)
+            }.getOrNull()
+        }
+    }
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        bitmap?.let { Image(it.asImageBitmap(), hint, Modifier.size(202.dp)) }
+        Text(hint, style = MaterialTheme.typography.bodySmall)
+    }
+}

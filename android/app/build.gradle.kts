@@ -11,7 +11,7 @@ plugins {
 
 // Derive versionName/versionCode from a single source so they stay in sync with
 // the web app's semantic version (major*10000 + minor*100 + patch).
-val appVersionName = "1.13.0"
+val appVersionName = "1.14.0"
 val appVersionCode = appVersionName.split(".").let { (maj, min, patch) ->
     maj.toInt() * 10000 + min.toInt() * 100 + patch.toInt()
 }
@@ -25,6 +25,7 @@ val keystoreProps = Properties().apply {
 android {
     namespace = "com.bor_devs.shoplist"
     compileSdk = 35
+    sourceSets["main"].java.srcDir("../shared/src/main/kotlin")
 
     defaultConfig {
         applicationId = "com.bor_devs.shoplist"
@@ -110,6 +111,7 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
+    implementation(libs.zxing.core)
     implementation(libs.okhttp)
     implementation(libs.okhttp.sse)
     implementation(libs.okhttp.logging)

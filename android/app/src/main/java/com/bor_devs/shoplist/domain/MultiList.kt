@@ -18,6 +18,9 @@ data class SavedList(
     val isLocal: Boolean = true,
     /** "owner" | "admin" (full member) | "guest" (opened a share link, mode-limited). */
     val role: String = "owner",
+    val autoSync: Boolean = true,
+    val pendingName: Boolean = false,
+    val pendingEmoji: Boolean = false,
 )
 
 /** Snapshot of a non-active list's item, persisted in DataStore. */
@@ -38,4 +41,6 @@ data class CachedItem(
     val sourceId: String = "",
     val sourceKind: String = "",
     val sourceCategory: String = "",
+    val pendingFields: String = "",
+    val externalId: String = "",
 )

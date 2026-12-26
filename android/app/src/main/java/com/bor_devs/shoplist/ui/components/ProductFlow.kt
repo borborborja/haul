@@ -28,7 +28,10 @@ import kotlinx.coroutines.CancellationException
 class ProductActions(
     val createProduct: (categoryKey: String, name: String, addToList: Boolean) -> Unit,
     val createCategory: () -> Unit,
+    val quickAdd: suspend (List<QuickDraft>) -> ProductCommandResult,
+    val details: (QuickDraft) -> Unit,
     val editProduct: (ShopItem) -> Unit,
+    val removeItem: (ShopItem) -> Unit,
     val hideProduct: (LocalizedItem, Boolean) -> Unit,
     val addProduct: (LocalizedItem, String) -> Unit,
 )
@@ -39,6 +42,7 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
     val t = LocalStrings.current
     val p = productStrings()
     val language = LocalAppLang.current
+    val labels = actions(language)
     val categories by vm.categories.collectAsState()
     val items by vm.items.collectAsState()
     val listId by vm.activeListId.collectAsState()
@@ -57,6 +61,8 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
     var editorScope by rememberSaveable { mutableStateOf("") }
     var initialCategory by rememberSaveable { mutableStateOf("") }
     var initialName by rememberSaveable { mutableStateOf("") }
+    var initialQuantity by rememberSaveable { mutableStateOf("") }
+    var initialNote by rememberSaveable { mutableStateOf("") }
     var initialAdd by rememberSaveable { mutableStateOf(true) }
     var editedId by rememberSaveable { mutableStateOf<String?>(null) }
     var showCategory by rememberSaveable { mutableStateOf(false) }
@@ -68,6 +74,8 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
         editorScope = currentScope
         initialCategory = category
         initialName = name
+        initialQuantity = item?.quantity.orEmpty()
+        initialNote = item?.note.orEmpty()
         initialAdd = add
         editedId = item?.id
         createdCategory = null
@@ -77,12 +85,12 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
         val message = when (result.status) {
             CommandStatus.SAVED_LOCAL -> p.savedLocal
             CommandStatus.SYNCED -> p.synced
-            CommandStatus.PENDING_SYNC -> p.pending
+            CommandStatus.PENDING_SYNC -> if (vm.sync.value.transport == Transport.OFFLINE) p.savedLocal else p.saved
             CommandStatus.DUPLICATE -> if (result.error == "DUPLICATE_LIST") p.alreadyInList else p.alreadyExists
             else -> p.commandError(result.error)
         }
         snackbar.currentSnackbarData?.dismiss()
-        val retry = result.status == CommandStatus.PENDING_SYNC || (result.status == CommandStatus.FAILED && retryAction != null)
+        val retry = result.status == CommandStatus.FAILED && retryAction != null
         if (snackbar.showSnackbar(message, actionLabel = if (retry) p.retry else null) == SnackbarResult.ActionPerformed) {
             if (vm.activeListId.value == listId) {
                 val retried = retryAction?.invoke() ?: vm.retryPendingCatalog()
@@ -105,15 +113,54 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
     LaunchedEffect(syncError, currentScope) {
         if (syncError != null) feedback(ProductCommandResult(CommandStatus.FAILED, error = syncError)) { vm.retryPendingCatalog() }
     }
+    fun added(result: ProductCommandResult, name: String) {
+        if (vm.activeListId.value != listId) return
+        scope.launch {
+            if (!result.success) { feedback(result); return@launch }
+            snackbar.currentSnackbarData?.dismiss()
+            val message = if (result.itemIds.size > 1) labels.addedCount.replace("{n}", result.itemIds.size.toString())
+                else name + " · " + p.added
+            val choice = snackbar.showSnackbar(message, actionLabel = if (guest) null else p.undo, duration = SnackbarDuration.Short)
+            if (choice == SnackbarResult.ActionPerformed && vm.activeListId.value == listId && !guest) {
+                vm.undoPurchases(result.undo, listId)
+            }
+        }
+    }
+
     val actions = ProductActions(
+        quickAdd = { drafts ->
+            val result = vm.addProducts(drafts, listId)
+            if (result.success) added(result, drafts.first().name)
+            result
+        },
+        details = { draft ->
+            openProduct(draft.category, draft.name, true)
+            initialQuantity = draft.quantity
+            initialNote = draft.note
+        },
         createProduct = { category, name, add -> openProduct(category, name, add) },
         createCategory = { if (canManage) { editorList = listId; editorScope = currentScope; showCategory = true } },
         editProduct = { item -> if (canManage) openProduct(item.category, item.name, item.inList, item) },
+        removeItem = { item ->
+            scope.launch {
+                if (vm.activeListId.value != listId) return@launch
+                vm.removeFromList(item.id).join()
+                if (guest || vm.activeListId.value != listId) return@launch
+                snackbar.currentSnackbarData?.dismiss()
+                val choice = snackbar.showSnackbar(item.name + " · " + p.removed,
+                    actionLabel = p.undo, duration = SnackbarDuration.Short)
+                if (choice == SnackbarResult.ActionPerformed) {
+                    val change = PurchaseChange(item, item.copy(inList = false, checked = false))
+                    vm.undoPurchases(listOf(change), listId)
+                }
+            }
+        },
         addProduct = { product, category -> if (canAdd) {
             val origin = listId
             scope.launch {
                 val result = vm.addCatalogProduct(product, category, product.forLang(language), origin)
-                if (vm.activeListId.value == origin) feedback(result) { vm.addCatalogProduct(product, category, product.forLang(language), origin) }
+                if (result.success) added(result, product.forLang(language))
+                else if (vm.activeListId.value == origin) feedback(result) { vm.addCatalogProduct(product, category, product.forLang(language), origin) }
             }
         } },
         hideProduct = { product, hidden -> if (canManage) {
@@ -123,8 +170,7 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
                 if (vm.activeListId.value != origin) return@launch
                 if (!result.success) { feedback(result) { vm.setProductHidden(product, hidden, origin) }; return@launch }
                 snackbar.currentSnackbarData?.dismiss()
-                val message = (if (hidden) p.hidden else p.shown) +
-                    if (result.status == CommandStatus.PENDING_SYNC) " · ${p.pending}" else ""
+                val message = if (hidden) p.hidden else p.shown
                 if (snackbar.showSnackbar(message, actionLabel = p.undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed && vm.activeListId.value == origin) {
                     feedback(vm.setProductHidden(product, !hidden, origin)) { vm.setProductHidden(product, !hidden, origin) }
                 }
@@ -137,9 +183,16 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
     }
     if (editorVisible && editorList == listId) {
-        ProductEditorSheet(
+        val editing = editedId?.let { id -> items.firstOrNull { it.id == id || it.externalId == id } }
+        if (editedId != null && editing == null) {
+            LaunchedEffect(editedId) {
+                editorVisible = false
+                scope.launch { snackbar.showSnackbar(p.missing) }
+            }
+        } else ProductEditorSheet(
             categories = categories,
-            item = editedId?.let { id -> items.firstOrNull { it.id == id } },
+            item = editing,
+            initialQuantity = initialQuantity, initialNote = initialNote,
             initialName = initialName, initialCategory = initialCategory, initialAddToList = initialAdd,
             createdCategory = createdCategory, canManage = canManage, quantitySupported = quantitySupported,
             onNewCategory = { showCategory = true },
@@ -188,6 +241,8 @@ fun ProductEditorSheet(
     onAddExisting: (suspend (LocalizedItem, String) -> ProductCommandResult)? = null,
     syncIssue: String? = null,
     onRetrySync: (() -> Unit)? = null,
+    initialQuantity: String = item?.quantity.orEmpty(),
+    initialNote: String = item?.note.orEmpty(),
 ) {
     val t = LocalStrings.current
     val p = productStrings()
@@ -196,8 +251,8 @@ fun ProductEditorSheet(
     val focus = remember { FocusRequester() }
     var name by rememberSaveable { mutableStateOf(initialName) }
     var category by rememberSaveable { mutableStateOf(initialCategory) }
-    var quantity by rememberSaveable { mutableStateOf(item?.quantity.orEmpty()) }
-    var note by rememberSaveable { mutableStateOf(item?.note.orEmpty()) }
+    var quantity by rememberSaveable { mutableStateOf(initialQuantity) }
+    var note by rememberSaveable { mutableStateOf(initialNote) }
     var addToList by rememberSaveable { mutableStateOf(initialAddToList) }
     var updateCatalog by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -218,7 +273,6 @@ fun ProductEditorSheet(
         note.length > 1000 -> p.noteTooLong
         else -> null
     }
-    LaunchedEffect(focusVersion) { focus.requestFocus(); keyboard?.show() }
     LaunchedEffect(createdCategory) { createdCategory?.let { category = it; focusVersion++ } }
 
     fun submit(next: Boolean, catalogOnly: Boolean = false) {
@@ -229,7 +283,12 @@ fun ProductEditorSheet(
         scope.launch {
             try {
                 if (item != null) {
-                    val result = onEdit(item.id, names.single(), category, quantity.trim(), note.trim(), updateCatalog)
+                    // Unchanged fields follow edits received while this sheet was open.
+                    val result = onEdit(item.id,
+                        if (names.single() == initialName) item.name else names.single(),
+                        if (category == initialCategory) item.category else category,
+                        if (quantity == initialQuantity) item.quantity else quantity.trim(),
+                        if (note == initialNote) item.note else note.trim(), updateCatalog)
                     if (result.success) { onSaved(result); onDismiss() }
                     else error = p.commandError(result.error)
                 } else {
@@ -285,12 +344,15 @@ fun ProductEditorSheet(
     }
 
     ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        // The sheet lives in a separate window. Request focus once its
+        // text field is actually attached, including after "save another".
+        LaunchedEffect(focusVersion) { focus.requestFocus(); keyboard?.show() }
         Column(Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(if (item == null) p.newProduct else p.editProduct, style = MaterialTheme.typography.headlineSmall)
             OutlinedTextField(value = name, onValueChange = { name = it; error = null; duplicate = false; confirmation = null }, enabled = !saving,
                 label = { Text(p.productName) }, modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 singleLine = item != null, maxLines = if (item == null) 5 else 1,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, autoCorrectEnabled = false),
                 isError = name.isNotBlank() && names.any { it.length > 200 },
                 supportingText = if (item == null && canManage) ({ Text(p.pasteHint) }) else null)
             if (multiple) Text(p.bulkCount.replace("{count}", names.size.toString()), style = MaterialTheme.typography.labelLarge)
@@ -374,8 +436,8 @@ private fun CategoryEditorDialog(categories: Map<String, Category>, onSave: susp
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val duplicate = categories.values.any { normalizedProductName(t.categoryName(it)) == normalizedProductName(name) || normalizedProductName(it.key) == normalizedProductName(name) }
-    LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
     AlertDialog(onDismissRequest = { if (!saving) onDismiss() }, title = { Text(t.newCategory) }, text = {
+        LaunchedEffect(Unit) { focus.requestFocus(); keyboard?.show() }
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedTextField(value = name, onValueChange = { name = it; error = null }, enabled = !saving, label = { Text(t.categoryName) }, singleLine = true,
                 isError = name.isNotBlank() && duplicate, modifier = Modifier.focusRequester(focus),

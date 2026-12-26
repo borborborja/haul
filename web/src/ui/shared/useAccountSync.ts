@@ -2,9 +2,10 @@
 // Adapted from SettingsModal so the new full-screen settings can create/join
 // shared lists and claim/login accounts without depending on that modal.
 import { useState } from 'react';
+import { actions } from '../../data/actions';
 import { pb, ensureGuestSession } from '../../lib/pocketbase';
 import { useShopStore } from '../../store/shopStore';
-import { captureConnectionScope, disconnectList, fetchListData, finishListConnection, isConnectionCurrent } from './listConnection';
+import { captureConnectionScope, disconnectList, finishListConnection, invitationCode, isConnectionCurrent, openInvitation } from './listConnection';
 import { isAccountSession } from '../../utils/auth';
 
 export function useAccountSync() {
@@ -46,28 +47,27 @@ export function useAccountSync() {
         }
     };
 
-    // Join a shared list by invite code. On local+remote items, merge by id.
-    const join = async (codeInput: string) => {
-        const code = codeInput.trim().toUpperCase();
-        if (!code) return;
-        if (!navigator.onLine) { setError(lang === 'ca' ? 'Sense connexió' : 'Sin conexión'); return; }
+    const a = actions(lang);
+    const join = async (input: string): Promise<boolean> => {
+        const code = invitationCode(input, pb.baseURL);
+        if (!code) { setError(a.invalidCode); return false; }
+        if (!navigator.onLine) { setError(a.offline); return false; }
         const scope = captureConnectionScope();
         setBusy(true); setError('');
         try {
-            if (!pb.authStore.isValid && !await ensureGuestSession()) throw new Error('Connection failed');
-            if (!isConnectionCurrent(scope)) return;
-            const rec = await scope.client.send<{ id: string; name: string; inviteCode: string }>('/api/shoplist/lists/join', { method: 'POST', body: { code } });
-            if (!isConnectionCurrent(scope)) return;
-            const data = await fetchListData(rec.id, scope.client);
-            finishListConnection(rec.id, code, data, scope, true);
-        } catch (e: any) {
-            setError(e?.status === 404 ? (lang === 'ca' ? 'Codi no trobat' : 'Código no encontrado') : (lang === 'ca' ? 'Error de connexió' : 'Error de conexión'));
+            if (!await ensureGuestSession()) throw new Error('Session unavailable');
+            if (!isConnectionCurrent(scope)) return false;
+            const rec = await scope.client.send<{ id: string; name: string }>('/api/shoplist/lists/join', { method: 'POST', body: { code } });
+            return openInvitation(scope, rec.id, code, rec.name);
+        } catch (error) {
+            setError((error as { status?: number }).status === 404 ? a.codeNotFound : a.syncError);
+            return false;
         } finally { setBusy(false); }
     };
 
     // Create a new shared list (gets an invite code).
     const createShared = async () => {
-        if (!navigator.onLine) { setError(lang === 'ca' ? 'Sense connexió' : 'Sin conexión'); return; }
+        if (!navigator.onLine) { setError(a.offline); return; }
         const scope = captureConnectionScope();
         setBusy(true); setError('');
         try {
@@ -137,7 +137,7 @@ export function useAccountSync() {
     };
 
     const login = async (email: string, password: string) => {
-        if (!navigator.onLine) { setError(lang === 'ca' ? 'Sense connexió' : 'Sin conexión'); return; }
+        if (!navigator.onLine) { setError(a.offline); return; }
         setBusy(true); setError('');
         try {
             await pb.collection('users').authWithPassword(email, password);

@@ -22,18 +22,21 @@ data class ItemEntity(
     val sourceId: String = "",
     val sourceKind: String = "",
     val sourceCategory: String = "",
+    // A v5 dirty row without a mask is a legacy full-record write.
+    val pendingFields: String = "",
+    val externalId: String = "",
 ) {
     fun toDomain() = ShopItem(
         id = id, name = name, checked = checked, note = note, category = category,
         inList = inList, serverUpdated = serverUpdated, updatedAt = updatedAt, dirty = dirty,
-        addedBy = addedBy, checkedBy = checkedBy, quantity = quantity, sourceId = sourceId, sourceKind = sourceKind, sourceCategory = sourceCategory,
+        addedBy = addedBy, checkedBy = checkedBy, quantity = quantity, sourceId = sourceId, sourceKind = sourceKind, sourceCategory = sourceCategory, externalId = externalId,
     )
 
     companion object {
         fun from(i: ShopItem) = ItemEntity(
             id = i.id, name = i.name, checked = i.checked, note = i.note, category = i.category,
             inList = i.inList, serverUpdated = i.serverUpdated, updatedAt = i.updatedAt, dirty = i.dirty,
-            addedBy = i.addedBy, checkedBy = i.checkedBy, quantity = i.quantity, sourceId = i.sourceId, sourceKind = i.sourceKind, sourceCategory = i.sourceCategory,
+            addedBy = i.addedBy, checkedBy = i.checkedBy, quantity = i.quantity, sourceId = i.sourceId, sourceKind = i.sourceKind, sourceCategory = i.sourceCategory, externalId = i.externalId,
         )
     }
 }

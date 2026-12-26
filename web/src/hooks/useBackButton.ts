@@ -1,3 +1,4 @@
+import { localId } from '../lib/localId';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { App } from '@capacitor/app';
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core';
@@ -36,7 +37,7 @@ export function useBackButton(handler: () => void) {
         };
         const isNative = Capacitor.isNativePlatform();
         const frame = frameRef.current;
-        if (!frame.token) frame.token = crypto.randomUUID();
+        if (!frame.token) frame.token = localId();
         if (isNative) {
             // Remove only our listener; removeAllListeners also broke unrelated
             // app-state and resume handlers installed by the application.

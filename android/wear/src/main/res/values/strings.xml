@@ -1,3 +1,16 @@
 <resources>
-    <string name="app_name">Haul</string>
+    <string name="app_name" translatable="false">Haul</string>
+    <string name="open_phone">Open Haul on your paired phone.</string>
+    <string name="connecting">Connecting to phone…</string>
+    <string name="offline">Phone offline</string>
+    <string name="not_confirmed">No confirmation from phone</string>
+    <string name="retry">Try again</string>
+    <string name="refresh">Refresh</string>
+    <string name="empty">Your list is empty</string>
+    <string name="done">All bought</string>
+    <string name="bought">Bought</string>
+    <string name="pending">Sending…</string>
+    <string name="read_only">Read only</string>
+    <string name="uncheck">Return to list</string>
+    <string name="check">Mark as bought</string>
 </resources>

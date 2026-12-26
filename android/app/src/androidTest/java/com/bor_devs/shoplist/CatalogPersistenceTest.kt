@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.bor_devs.shoplist.data.local.*
 import com.bor_devs.shoplist.di.MIGRATION_4_5
+import com.bor_devs.shoplist.di.MIGRATION_5_6
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
@@ -17,10 +18,10 @@ import java.util.UUID
 @RunWith(AndroidJUnit4::class)
 class CatalogPersistenceTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
-    private fun open(name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(MIGRATION_4_5).build()
+    private fun open(name: String) = Room.databaseBuilder(context, AppDatabase::class.java, name).addMigrations(MIGRATION_4_5, MIGRATION_5_6).build()
     private val row = CatalogMutationEntity("https://server.test", "list_a", "stablecatalog01", "list_items", """{"category_key":"dairy","name":"Milk"}""")
 
-    @Test fun durableMutationSurvivesReopenAndOldAcknowledgementKeepsNewerRevisionPending() = runBlocking {
+    @Test fun durableMutationSurvivesReopenAndOldAcknowledgementKeepsNewerRevisionPending() = runBlocking<Unit> {
         val name = "catalog-test-${UUID.randomUUID()}.db"
         try {
             open(name).also { db ->
@@ -46,7 +47,7 @@ class CatalogPersistenceTest {
         } finally { context.deleteDatabase(name) }
     }
 
-    @Test fun failedLocalTransactionDoesNotLeaveAPartialRemoteCreation() = runBlocking {
+    @Test fun failedLocalTransactionDoesNotLeaveAPartialRemoteCreation() = runBlocking<Unit> {
         val name = "catalog-test-${UUID.randomUUID()}.db"
         val db = open(name)
         try {
@@ -57,7 +58,7 @@ class CatalogPersistenceTest {
         } finally { db.close(); context.deleteDatabase(name) }
     }
 
-    @Test fun migrationFromVersionFourPreservesExistingPurchasesAndCatalog() = runBlocking {
+    @Test fun migrationFromVersionFourPreservesExistingPurchasesAndCatalog() = runBlocking<Unit> {
         val name = "catalog-test-${UUID.randomUUID()}.db"
         val path = context.getDatabasePath(name)
         path.parentFile?.mkdirs()

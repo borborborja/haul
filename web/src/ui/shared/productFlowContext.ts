@@ -10,6 +10,7 @@ export type ProductFlow = BrowseState & {
     setCatalogOpen: (open: boolean) => void; setActiveBand: (key: string) => void; setSearch: (search: string) => void;
     openCreate: (category?: string, name?: string, bulk?: boolean) => void; openEdit: (item: ShopItem) => void; openCategory: () => void;
     setEditor: (editor: EditorState | null) => void; closeCategory: () => void;
+    addQuick: (drafts: ProductDraft[]) => Promise<boolean>;
     addExisting: (name: string, category: string) => Promise<void>; hideProduct: (item: LocalizedItem | string) => Promise<void>;
     showProduct: (item: LocalizedItem | string) => Promise<void>; hideCategory: (key: string) => Promise<void>; showCategory: (key: string) => Promise<void>;
     removeItem: (item: ShopItem) => Promise<void>;

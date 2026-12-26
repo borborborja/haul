@@ -1,4 +1,5 @@
-import { useLayoutEffect, useId, useRef, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { useLayoutEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { useBackButton } from '../../hooks/useBackButton';
 import { useScrollLock } from '../../hooks/useScrollLock';
@@ -6,6 +7,9 @@ import { useShopStore } from '../../store/shopStore';
 import { tt } from '../../data/i18n';
 
 export default function AccessibleDialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+    // A sticky search bar creates its own stacking context. Keep all sheets
+    // above it and inert the whole workspace, including the undo snackbar.
+    const [root] = useState(() => document.querySelector('.haul-flow'));
     const ref = useRef<HTMLDivElement>(null);
     const titleId = useId();
     const t = tt(useShopStore((s) => s.lang));
@@ -20,7 +24,7 @@ export default function AccessibleDialog({ title, onClose, children }: { title: 
         (el?.querySelector<HTMLElement>('[data-autofocus]') || el)?.focus();
         return () => { prior.forEach(({ node, inert }) => { node.inert = inert; }); if (previous?.isConnected) previous.focus(); };
     }, []);
-    return <div className="haul-dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    const dialog = <div className="haul-dialog-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
         <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1} className="haul-dialog" onKeyDown={(e) => {
             if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
             if (e.key !== 'Tab') return;
@@ -34,4 +38,5 @@ export default function AccessibleDialog({ title, onClose, children }: { title: 
             {children}
         </div>
     </div>;
+    return root ? createPortal(dialog, root) : dialog;
 }

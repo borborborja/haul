@@ -153,8 +153,10 @@ private fun AccountTab(vm: MainViewModel) {
                 Text(listName ?: t.myList, fontWeight = FontWeight.Bold)
                 Text(t.guestBanner, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-        } else if (sync.connected) {
+        } else {
             Section(t.sync) {
+                com.bor_devs.shoplist.ui.components.SyncButton(vm)
+                if (sync.recordId != null) {
                 Text(listName ?: t.myList, fontWeight = FontWeight.Bold)
                 OutlinedButton(onClick = { showShare = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -165,6 +167,7 @@ private fun AccountTab(vm: MainViewModel) {
                     Spacer(Modifier.size(8.dp)); Text(t.members)
                 }
                 OutlinedButton(onClick = { vm.disconnect() }) { Text(t.disconnect) }
+                }
             }
         }
     }

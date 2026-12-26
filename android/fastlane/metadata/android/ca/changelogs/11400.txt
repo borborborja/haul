@@ -1,0 +1,4 @@
+Escriu «2 kg de pomes # verdes» o enganxa una llista sencera i revisa-la abans d’afegir-la.
+Comparteix la llista amb un codi, un enllaç o un QR. La llista anterior es conserva quan t’uneixes a una altra.
+Consulta els canvis pendents i torna-ho a provar amb un toc.
+La sincronització incremental redueix el trànsit i permet conservar edicions de camps diferents en tornar a tenir connexió.

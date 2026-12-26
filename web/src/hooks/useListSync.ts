@@ -1,496 +1,339 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { catalogStatus } from '../store/productActions';
 import { useShopStore } from '../store/shopStore';
-import { pb, ensureGuestSession } from '../lib/pocketbase';
+import { ensureGuestSession, pb } from '../lib/pocketbase';
+import { hasPendingWrite, parsePbDate } from '../lib/syncMeta';
+import { itemQueue } from '../lib/itemWriteQueue';
+import { mergeRemoteItems, type ItemRecord } from '../lib/itemSync';
+import { catalogCollections, catalogRows, listReader, pushPendingItems, type ListMetadata } from '../lib/listSync';
 import { triggerHaptic } from '../utils/haptics';
-import { hasPendingWrite, pendingCreates, parsePbDate, shouldSkipRemoteUpdate } from '../lib/syncMeta';
-import { enqueueItemUpdate, enqueueItemDelete } from '../lib/itemWriteQueue';
-import { itemWriteBody, mergeRemoteItems, type ItemRecord } from '../lib/itemSync';
 import type { ShopItem } from '../types';
 
-// How often refreshList may trigger a full refetch while connected. Focus,
-// visibility and online events all funnel into it, often back to back.
-const RESYNC_THROTTLE_MS = 5000;
+const state = useShopStore.getState;
+const statusOf = (error: unknown) => (error as { status?: number }).status ?? 0;
 
-const mapItemRecord = (r: any, local?: ShopItem): ShopItem => ({
-    id: r.id,
-    name: r.name,
-    checked: r.checked,
-    note: r.note,
-    quantity: r.quantity ?? local?.quantity ?? '',
-    catalogSourceId: r.catalog_source_id || local?.catalogSourceId || '',
-    catalogSourceKind: r.catalog_source_kind || local?.catalogSourceKind || '',
-    catalogSourceCategory: r.catalog_source_category || local?.catalogSourceCategory || '',
-    category: r.category,
-    inList: r.in_list,
-    addedBy: r.added_by,
-    checkedBy: r.checked_by,
-    serverUpdated: parsePbDate(r.updated),
-    updatedAt: parsePbDate(r.updated) || local?.updatedAt || Date.now()
-});
-
+// The cursor belongs to one list, client and account. A fresh session always
+// gets a full snapshot before applying deltas. The durable outbox lives in the
+// store, so losing a browser tab never loses unsent edits.
 export function useListSync() {
-    const { sync, listName, lang, setSyncState, addToSyncHistory, items, activeListId, quantitySupported } = useShopStore();
+    const listId = useShopStore(s => s.activeListId);
+    const id = useShopStore(s => s.sync.recordId);
+    const legacyCode = useShopStore(s => s.sync.recordId ? null : s.sync.code);
+    const server = useShopStore(s => s.serverUrl);
+    const user = useShopStore(s => s.auth.userId);
+    const quantity = useShopStore(s => s.quantitySupported);
 
-    useEffect(() => { useShopStore.getState().refreshCatalogProjection(); }, [items, activeListId, sync.recordId, quantitySupported]);
-
-    // undefined = remote list name not fetched yet this session (don't push)
-    const lastRemoteListNameRef = useRef<string | null | undefined>(undefined);
-    // Last known server-side `data` blob. We only own data.listName; the rest
-    // (legacy data.categories, etc.) is preserved on writes so older clients
-    // that still read the blob keep working.
-    const listDataRef = useRef<Record<string, any>>({});
-    const lastResyncRef = useRef(0);
-
-    // Full refetch of items + list metadata, merged into the store without
-    // clobbering local state the server hasn't accepted yet (offline creates,
-    // dirty items, writes in flight). Used on connect and on resume.
-    const fetchAndMerge = async (currentRecordId: string) => {
-        const ownerListId = useShopStore.getState().activeListId;
-        const client = pb;
-        const isCurrent = () => {
-            const state = useShopStore.getState();
-            return pb === client && state.activeListId === ownerListId && state.sync.recordId === currentRecordId && state.sync.connected;
-        };
-        if (!isCurrent()) return;
-        lastResyncRef.current = Date.now();
-        const snapshotIds = new Set(useShopStore.getState().items.map(item => item.id));
-
-        const records = await client.collection('shopping_items').getFullList({
-            filter: `list = "${currentRecordId}"`,
-            sort: '-created'
-        });
-        const listRecord = await client.collection('shopping_lists').getOne(currentRecordId);
-        if (!isCurrent()) return;
-        listDataRef.current = listRecord.data || {};
-
-        const { items: localItems, deletedItemIds } = useShopStore.getState();
-        const localById = new Map(localItems.map(i => [i.id, i] as const));
-        for (const record of records) {
-            if (record.external_id && (localById.has(record.external_id) || deletedItemIds.includes(record.external_id))) {
-                useShopStore.getState().confirmItemCreated(record.external_id, record as unknown as ItemRecord);
-            }
+    useEffect(() => state().refreshCatalogProjection(), [listId, id, server, quantity]);
+    // Acknowledging a purchase should not rebuild the whole catalog.
+    useEffect(() => useShopStore.subscribe((s, old) => {
+        if (s.items === old.items) return;
+        const next = catalogStatus(s);
+        if (s.catalogSyncStatus !== next.catalogSyncStatus || s.catalogSyncError !== next.catalogSyncError) {
+            useShopStore.setState(next);
         }
-        const reconciled = useShopStore.getState().items;
-        const mergedItems = mergeRemoteItems(reconciled, records as unknown as ItemRecord[], useShopStore.getState().deletedItemIds, hasPendingWrite, snapshotIds);
+    }), []);
 
-        const remoteListName = listRecord.data?.listName;
-        lastRemoteListNameRef.current = remoteListName ?? null;
-
-        useShopStore.setState({
-            items: mergedItems,
-            ...(remoteListName !== undefined ? { listName: remoteListName ?? null } : {})
-        });
-
-        // Reflect the server-stored emoji on this device's saved list.
-        const remoteEmoji = listRecord.data?.emoji;
-        if (remoteEmoji) {
-            useShopStore.setState((s) => ({
-                lists: s.lists.map((l) => l.recordId === currentRecordId && l.emoji !== remoteEmoji ? { ...l, emoji: remoteEmoji } : l),
-            }));
-        }
-
-        // Custom categories/items live in per-row collections (merge-safe).
-        await useShopStore.getState().loadListCustomData();
-    };
-
-    // Push items the server doesn't have yet: offline creates (local_ ids)
-    // and dirty items whose last write was rejected.
-    const pushPendingItems = async (currentRecordId: string) => {
-        const client = pb;
-        const ownerListId = useShopStore.getState().activeListId;
-        if (useShopStore.getState().quantitySupported === null && useShopStore.getState().items.some(item => item.quantity)) {
-            await useShopStore.getState().checkServerCapabilities();
-        }
-        const { items, deletedItemIds, sync: currentSync, quantitySupported: supportsQuantity } = useShopStore.getState();
-        if (pb !== client || useShopStore.getState().activeListId !== ownerListId) return;
-        if (!currentSync.connected || currentSync.recordId !== currentRecordId) return;
-        // An older PocketBase schema silently ignores unknown fields. Keep the
-        // whole local edit pending until quantity can be safely acknowledged.
-        const canWrite = (item: ShopItem) => !item.quantity || supportsQuantity === true;
-        deletedItemIds.filter(id => !id.startsWith('local_')).forEach(id => enqueueItemDelete(id));
-        for (const item of items) {
-            if (item.dirty && !item.id.startsWith('local_') && canWrite(item)) {
-                enqueueItemUpdate(item.id, itemWriteBody(item));
-            }
-        }
-
-        const offline = items.filter(i => i.id.startsWith('local_') && !pendingCreates.has(i.id) && canWrite(i));
-        if (offline.length === 0) return;
-        offline.forEach(i => pendingCreates.add(i.id));
-
-        const createBody = (item: ShopItem) => ({
-            list: currentRecordId,
-            name: item.name,
-            category: item.category,
-            checked: item.checked,
-            note: item.note,
-            quantity: item.quantity || '',
-            catalog_source_id: item.catalogSourceId || '',
-            catalog_source_kind: item.catalogSourceKind || '',
-            catalog_source_category: item.catalogSourceCategory || '',
-            in_list: item.inList !== false,
-            external_id: item.id
-        });
-
-        const swapTempId = (tempId: string, record: ItemRecord) => {
-            if (pb === client) useShopStore.getState().confirmItemCreated(tempId, record);
-        };
-
-        try {
-            if (offline.length > 1) {
-                const batch = pb.createBatch();
-                offline.forEach(i => batch.collection('shopping_items').create(createBody(i)));
-                const results = await batch.send();
-                results.forEach((res: any, idx: number) => {
-                    if (res?.body?.id) swapTempId(offline[idx].id, res.body);
-                });
-            } else {
-                const record = await pb.collection('shopping_items').create(createBody(offline[0]));
-                swapTempId(offline[0].id, record as unknown as ItemRecord);
-            }
-        } catch (e) {
-            // Batch may be unavailable (older server) or fail wholesale; fall
-            // back to sequential creates so one bad item can't block the rest.
-            console.error("Batch offline push failed, falling back to sequential", e);
-            for (const item of offline) {
-                if (pb !== client) break;
-                try {
-                    const record = await pb.collection('shopping_items').create(createBody(item));
-                    swapTempId(item.id, record as unknown as ItemRecord);
-                } catch (err) {
-                    console.error("Failed to sync offline item:", item.name, err);
-                }
-            }
-        } finally {
-            offline.forEach(i => pendingCreates.delete(i.id));
-        }
-    };
-
-    // 1. Auto-reconnect and URL parameter sync
     useEffect(() => {
+        if (id || !legacyCode) return;
         let cancelled = false;
-        const ownerListId = useShopStore.getState().activeListId;
-        const isCurrent = () => !cancelled && useShopStore.getState().activeListId === ownerListId;
-        const handleSyncParam = async () => {
-            const params = new URLSearchParams(window.location.search);
-            const urlCode = (params.get('c') || params.get('code'))?.trim().toUpperCase();
-
-            // Case A: URL has a sync code
-            if (urlCode) {
-                // If already connected correctly, just clear URL and stop
-                if (sync.connected && sync.code === urlCode) {
-                    const newUrl = window.location.origin + window.location.pathname;
-                    window.history.replaceState({}, document.title, newUrl);
-                    return;
-                }
-
-                if (!navigator.onLine) return;
-
-                try {
-                    if (!await ensureGuestSession() || !isCurrent()) return;
-                    // Validate code
-                    const record = await pb.send<{ id: string; name: string; inviteCode: string }>('/api/shoplist/lists/join', {
-                        method: 'POST',
-                        body: { code: urlCode }
-                    });
-
-                    if (!isCurrent()) return;
-                    // Confirm if needed
-                    const { items: currentItems } = useShopStore.getState();
-                    const hasSignificantData = currentItems.length > 0 || (sync.connected && sync.code !== urlCode);
-
-                    if (hasSignificantData) {
-                        const msg = lang === 'ca'
-                            ? `Vols connectar-te a la llista compartida "${urlCode}"? Es descartarà la teva llista actual.`
-                            : `¿Quieres conectarte a la lista compartida "${urlCode}"? Se descartará tu lista actual.`;
-
-                        if (!confirm(msg)) {
-                            const newUrl = window.location.origin + window.location.pathname;
-                            window.history.replaceState({}, document.title, newUrl);
-                            return;
-                        }
-                    }
-
-                    // Connect
-                    useShopStore.setState({ items: [], categories: useShopStore.getState().catalogCategories, deletedItemIds: [], disabledProducts: [], disabledCategories: [] });
-                    setSyncState({ msg: 'Connecting...', msgType: 'info' });
-                    // Initial sync might be empty for items if using atomic, but we need metadata
-                    // We will let the atomic sync hook handle the items fetch.
-                    setSyncState({ connected: true, code: urlCode, recordId: record.id, msg: 'Connected!', msgType: 'success' });
-                    addToSyncHistory(urlCode);
-                    localStorage.setItem('shopListSyncCode', urlCode);
-                } catch (e) {
-                    if (!isCurrent()) return;
-                    console.error('URL Sync failed:', e);
-                    setSyncState({ msg: 'Invalid or missing code', msgType: 'error' });
-                }
-
-                // Always clear URL
-                const newUrl = window.location.origin + window.location.pathname;
-                window.history.replaceState({}, document.title, newUrl);
-                return;
-            }
-
-            // Case B: Auto-reconnect
-            if (!sync.connected && navigator.onLine) {
-                if (!await ensureGuestSession() || !isCurrent()) return;
-                if (sync.code) {
-                    // Prefer the code path: it (re)ensures membership for the current identity.
-                    try {
-                        const record = await pb.send<{ id: string }>('/api/shoplist/lists/join', {
-                            method: 'POST',
-                            body: { code: sync.code }
-                        });
-                        if (!isCurrent()) return;
-                        setSyncState({ connected: true, recordId: record.id, msg: 'Reconnected', msgType: 'success' });
-                        // We don't need to syncFromRemote here because the Atomic Effect will do it.
-                    } catch (e) {
-                        console.error('Auto-reconnect failed:', e);
-                    }
-                } else if (sync.recordId) {
-                    // No code (e.g. list recovered after account login): membership already
-                    // grants access, so connect directly by recordId. The Atomic Effect fetches items.
-                    setSyncState({ connected: true, recordId: sync.recordId, msg: 'Reconnected', msgType: 'success' });
-                }
-            }
-        };
-        void handleSyncParam();
-        return () => { cancelled = true; };
-    }, [sync.code, sync.connected, sync.recordId, lang, setSyncState, addToSyncHistory]);
-
-    // 2. Initial Fetch & Subscribe (items + list metadata + custom categories)
-    useEffect(() => {
-        if (!sync.connected || !sync.recordId) return;
-        const currentRecordId = sync.recordId;
-        const ownerListId = useShopStore.getState().activeListId;
         const client = pb;
-        lastRemoteListNameRef.current = undefined;
-        listDataRef.current = {};
-        lastResyncRef.current = 0;
-        let cancelled = false;
-        const isCurrent = () => {
-            const state = useShopStore.getState();
-            return !cancelled && pb === client && state.activeListId === ownerListId && state.sync.recordId === currentRecordId && state.sync.connected;
-        };
-        const unsubscribers: (() => void)[] = [];
-
-        const subscribeAll = async () => {
-            // ITEMS
-            const unsubItems = await client.collection('shopping_items').subscribe('*', (e) => {
-                if (!isCurrent() || e.record.list !== currentRecordId) return;
-
-                const { items } = useShopStore.getState();
-
-                if (e.action === 'create') {
-                    // Our own optimistic/offline create coming back: swap the temp id
-                    // instead of inserting a duplicate.
-                    const externalId = e.record.external_id;
-                    if (externalId && (items.find(i => i.id === externalId) || useShopStore.getState().deletedItemIds.includes(externalId))) {
-                        useShopStore.getState().confirmItemCreated(externalId, e.record as unknown as ItemRecord);
-                        return;
-                    }
-                    if (useShopStore.getState().deletedItemIds.includes(e.record.id)) return;
-                    if (!items.find(i => i.id === e.record.id)) {
-                        const newItem = mapItemRecord(e.record);
-                        useShopStore.setState({ items: [newItem, ...items] });
-                        const { notifyOnAdd, notifyOnCheck, lang: currentLang } = useShopStore.getState();
-                        handleNotifications(items, [newItem], notifyOnAdd, notifyOnCheck, currentLang);
-                    }
-                } else if (e.action === 'update') {
-                    const current = items.find(i => i.id === e.record.id);
-                    if (!current) return;
-                    // Don't let echoes or stale events clobber newer local state.
-                    if (current.dirty || shouldSkipRemoteUpdate(e.record.id, e.record.updated, current.serverUpdated)) return;
-                    const updated = mapItemRecord(e.record, current);
-                    useShopStore.setState({
-                        items: items.map(i => i.id === e.record.id ? updated : i)
-                    });
-                    // Notify on remote check/uncheck too (shopping mode): updates,
-                    // not just creates, carry someone else completing an item.
-                    const { notifyOnAdd, notifyOnCheck, lang: currentLang } = useShopStore.getState();
-                    handleNotifications(items, [updated], notifyOnAdd, notifyOnCheck, currentLang);
-                } else if (e.action === 'delete') {
-                    useShopStore.setState({
-                        items: items.filter(i => i.id !== e.record.id)
-                    });
-                }
-            }, { filter: `list = "${currentRecordId}"` });
-            if (cancelled) { unsubItems(); return; }
-            unsubscribers.push(unsubItems);
-
-            // LIST (metadata: we only own data.listName)
-            const unsubList = await client.collection('shopping_lists').subscribe(currentRecordId, (e) => {
-                if (!isCurrent() || e.action !== 'update') return;
-                const data = e.record.data;
-                if (!data) return;
-                listDataRef.current = data;
-                if (data.listName !== undefined) {
-                    lastRemoteListNameRef.current = data.listName ?? null;
-                    useShopStore.setState({ listName: data.listName ?? null });
-                }
-            });
-            if (cancelled) { unsubList(); return; }
-            unsubscribers.push(unsubList);
-
-            // Identity-bearing snapshots plus the durable local overlay handle
-            // creates, edits and deletes without clobbering newer local intent.
-            for (const collection of ['list_categories', 'list_items', 'list_disabled_products', 'list_disabled_categories']) {
-                const unsubscribe = await client.collection(collection).subscribe('*', event => {
-                    if (isCurrent() && event.record.list === currentRecordId) void useShopStore.getState().loadListCustomData();
-                }, { filter: `list = "${currentRecordId}"` });
-                if (cancelled) { unsubscribe(); return; }
-                unsubscribers.push(unsubscribe);
-            }
-
-        };
-
-        const init = async () => {
+        const reconnect = async () => {
+            if (!navigator.onLine || !await ensureGuestSession() || cancelled) return;
             try {
-                await subscribeAll();
-                if (!isCurrent()) return;
-                await fetchAndMerge(currentRecordId);
-                if (!isCurrent()) return;
-                await useShopStore.getState().flushCatalogChanges();
-                if (!isCurrent()) return;
-                await pushPendingItems(currentRecordId);
-            } catch (e) {
-                if (!isCurrent()) return;
-                console.error("Sync init failed", e);
-                setSyncState({ msg: 'Sync Error', msgType: 'error' });
+                const list = await client.send<{ id: string }>('/api/shoplist/lists/join', {
+                    method: 'POST', body: { code: legacyCode },
+                });
+                if (!cancelled && client === pb) state().setSyncState({ recordId: list.id, connected: true });
+            } catch {
+                if (!cancelled) state().setSyncState({ transport: 'error' });
             }
         };
-
-        init();
-
+        void reconnect();
+        window.addEventListener('online', reconnect);
+        window.addEventListener('haul:sync', reconnect);
         return () => {
             cancelled = true;
-            unsubscribers.forEach(u => { try { u(); } catch { /* already closed */ } });
+            window.removeEventListener('online', reconnect);
+            window.removeEventListener('haul:sync', reconnect);
         };
-    }, [sync.connected, sync.recordId]);
+    }, [legacyCode, listId, id, server, user]);
 
-    // Process new product commands without rebuilding the subscriptions.
     useEffect(() => {
-        const state = useShopStore.getState();
-        if (!state.sync.connected || !state.sync.recordId) return;
-        const currentRecordId = state.sync.recordId;
-        const ownerListId = state.activeListId;
-        let cancelled = false;
-        void (async () => {
-            await state.flushCatalogChanges();
-            if (cancelled || useShopStore.getState().activeListId !== ownerListId || useShopStore.getState().sync.recordId !== currentRecordId) return;
-            await pushPendingItems(currentRecordId);
-        })();
-        return () => { cancelled = true; };
-    }, [sync.syncVersion, sync.connected, sync.recordId]);
-
-    // 3. Sync local LIST NAME changes to remote (categories sync row-level
-    // through list_categories/list_items, so the blob no longer carries them)
-    useEffect(() => {
-        if (!sync.connected || !sync.recordId) return;
-        const currentRecordId = sync.recordId;
-
-        const t = setTimeout(async () => {
-            const state = useShopStore.getState();
-            if (!state.sync.connected || state.sync.recordId !== currentRecordId) return;
-            // Don't push before the first fetch resolved the remote value
-            if (lastRemoteListNameRef.current === undefined) return;
-            if ((state.listName ?? null) === lastRemoteListNameRef.current) return;
-
+        if (!id) return;
+        const client = pb;
+        const read = listReader(client, id);
+        let stopped = false;
+        const current = () => !stopped && client === pb && state().sync.recordId === id &&
+            state().activeListId === listId && state().auth.userId === user;
+        let cursor = '';
+        let lastRead = 0;
+        let attempts = 0;
+        let pulling = false;
+        let followUp = false;
+        let ready = false;
+        let listening = false;
+        let subscribed = false;
+        let live = false;
+        let metadata: ListMetadata | undefined;
+        let pullTimer: ReturnType<typeof setTimeout>;
+        let pushTimer: ReturnType<typeof setTimeout>;
+        let catalogTimer: ReturnType<typeof setTimeout>;
+        let closingGap = false;
+        const removedDuringRead = new Set<string>();
+        const subscriptions: Array<() => Promise<void>> = [];
+        const activeList = () => state().lists.find(l => l.id === listId);
+        const offline = () => {
+            if (!current()) return;
+            live = false;
+            clearTimeout(pullTimer);
+            state().setSyncState({ transport: 'offline' });
+        };
+        const later = (delay: number) => {
+            clearTimeout(pullTimer);
+            if (current() && navigator.onLine && !document.hidden) {
+                pullTimer = setTimeout(() => void pull(), delay);
+            }
+        };
+        const failed = (error: unknown) => {
+            if (!current()) return;
+            if (!navigator.onLine) { offline(); return; }
+            const status = statusOf(error);
+            const denied = [400, 401, 403, 404].includes(status);
+            state().setSyncState({ transport: denied ? 'error' : 'retrying', msgType: 'error' });
+            later(denied ? 60000 : Math.min(60000, Math.max(status === 429 ? 5000 : 0, 1500 * 2 ** attempts++)));
+        };
+        const applyMetadata = (list: ListMetadata) => {
+            if (!current() || list.id !== id || parsePbDate(list.updated) < parsePbDate(metadata?.updated)) return;
+            metadata = list;
+            const local = activeList();
+            const name = local?.pendingName ? state().listName : list.data?.listName !== undefined
+                ? list.data.listName : list.name === 'Shopping list' ? null : list.name || state().listName;
+            const emoji = local?.pendingEmoji ? local.emoji : list.data?.emoji || local?.emoji || '🛒';
+            const code = list.invite_code || state().sync.code;
+            if (name !== state().listName || local?.name !== name || emoji !== local?.emoji || code !== state().sync.code) {
+                useShopStore.setState(s => ({
+                    listName: name, sync: { ...s.sync, code },
+                    lists: s.lists.map(l => l.id === listId ? { ...l, name, emoji, code } : l),
+                }));
+            }
+        };
+        const pushMetadata = async () => {
+            const local = activeList();
+            if (!metadata || !local || (!local.pendingName && !local.pendingEmoji)) return;
+            const data = { ...metadata.data,
+                ...(local.pendingName ? { listName: local.name } : {}),
+                ...(local.pendingEmoji ? { emoji: local.emoji } : {}) };
+            const list = await client.collection('shopping_lists').update<ListMetadata>(id, { data });
+            if (!current()) return;
+            useShopStore.setState(s => ({ lists: s.lists.map(l => l.id === listId ? {
+                ...l, pendingName: l.pendingName && l.name !== local.name, pendingEmoji: l.pendingEmoji && l.emoji !== local.emoji,
+            } : l) }));
+            applyMetadata(list);
+        };
+        let pushing = false;
+        let pushAgain = false;
+        const push = async () => {
+            if (!current() || !ready || !navigator.onLine) return;
+            if (pushing) { pushAgain = true; return; }
+            pushing = true;
             try {
-                const data = { ...listDataRef.current, listName: state.listName };
-                await pb.collection('shopping_lists').update(currentRecordId, { data });
-                if (useShopStore.getState().sync.recordId !== currentRecordId) return;
-                listDataRef.current = data;
-                lastRemoteListNameRef.current = state.listName ?? null;
-            } catch (e) { console.error("List name sync failed", e); }
-        }, 400);
-        return () => clearTimeout(t);
-    }, [listName, sync.connected, sync.recordId]);
+                // A slow suggestion upload must not block a shopping item.
+                await Promise.all([state().flushCatalogChanges(), pushPendingItems(id, current), pushMetadata()]);
+            } catch (error) { failed(error); }
+            finally {
+                pushing = false;
+                if (pushAgain && current()) { pushAgain = false; void push(); }
+            }
+        };
+        // A paste produces one SSE event per row. Coalesce each short burst
+        // before persisting the store and rendering the shopping list.
+        let itemTimer: ReturnType<typeof setTimeout> | undefined;
+        const events = new Map<string, { action: string; record: ItemRecord }>();
+        const applyEvents = () => {
+            clearTimeout(itemTimer);
+            itemTimer = undefined;
+            if (!events.size || !current()) return;
+            const records: ItemRecord[] = [];
+            const removed: string[] = [];
+            for (const { action, record } of events.values()) {
+                if (action === 'delete') removed.push(record.id);
+                else records.push(record);
+            }
+            events.clear();
+            state().confirmItemBatch(records);
+            const { items, deletedItemIds, sync } = state();
+            const merged = mergeRemoteItems(items, records, [...deletedItemIds, ...removed], hasPendingWrite, undefined, false);
+            useShopStore.setState({ items: merged, sync: { ...sync, lastSync: Date.now() } });
+            if (records.length === 1) {
+                const local = items.find(i => i.id === records[0].id);
+                const next = merged.find(i => i.id === records[0].id);
+                if (next && !local?.dirty) notify(local, next);
+            }
+        };
+        const onItem = (action: string, record: ItemRecord) => {
+            if (!current() || record.list !== id) return;
+            if (action === 'delete' && pulling) removedDuringRead.add(record.id);
+            events.set(record.id, { action, record });
+            itemTimer ??= setTimeout(applyEvents, 25);
+        };
 
-    return {
-        refreshList: async () => {
-            const state = useShopStore.getState();
-            if (!navigator.onLine) return;
-
-            if (state.sync.connected && state.sync.recordId) {
-                // The SSE socket can die silently (e.g. app backgrounded on
-                // mobile); refetch so changes made meanwhile show up right away.
-                if (Date.now() - lastResyncRef.current < RESYNC_THROTTLE_MS) return;
-                try {
-                    await fetchAndMerge(state.sync.recordId);
-                    await pushPendingItems(state.sync.recordId);
-                } catch (e) {
-                    console.error('Background resync failed:', e);
-                }
+        // Subscribe first where possible, then close the connection gap with
+        // a delta. A proxy blocking SSE can never stall REST reads or writes.
+        const subscribe = async () => {
+            if (listening || !current()) return;
+            listening = true;
+            const filter = client.filter('list = {:id}', { id });
+            const attach = async (subscription: Promise<() => Promise<void>>) => {
+                const unsubscribe = await subscription;
+                if (!current()) { await unsubscribe(); return; }
+                subscriptions.push(unsubscribe);
+            };
+            const results = await Promise.allSettled([
+                attach(client.realtime.subscribe('PB_CONNECT', () => {
+                    if (!current() || !subscribed) return;
+                    live = true;
+                    void pull(true);
+                })),
+                attach(client.collection('shopping_items').subscribe<ItemRecord>('*', event => onItem(event.action, event.record), { filter })),
+                attach(client.collection('shopping_lists').subscribe<ListMetadata>(id, event => {
+                    if (!current()) return;
+                    if (event.action === 'update') applyMetadata(event.record);
+                    if (event.action === 'delete') failed({ status: 404 });
+                })),
+                ...catalogCollections.map(collection => attach(client.collection(collection).subscribe('*', event => {
+                    if (!current() || event.record.list !== id) return;
+                    // One refresh per burst instead of four reads per row.
+                    clearTimeout(catalogTimer);
+                    catalogTimer = setTimeout(() => void pull(true), 180);
+                }, { filter }))),
+            ]);
+            if (!current()) return;
+            if (results.some(result => result.status === 'rejected')) {
+                await Promise.allSettled(subscriptions.splice(0).map(unsubscribe => unsubscribe()));
+                listening = false;
+                live = false;
+                if (ready) state().setSyncState({ transport: 'polling' });
+                later(8000);
                 return;
             }
+            subscribed = true;
+            live = client.realtime.isConnected;
+            if (closingGap || ready) void pull(true);
+        };
 
-            // If we have a code, reconnect by code (re-ensures membership)
-            if (state.sync.code) {
-                console.log("Auto-reconnecting via refreshList...");
-                try {
-                    const record = await pb.send<{ id: string }>('/api/shoplist/lists/join', {
-                        method: 'POST',
-                        body: { code: state.sync.code }
-                    });
-                    if (useShopStore.getState().activeListId !== state.activeListId || useShopStore.getState().sync.code !== state.sync.code) return;
-                    setSyncState({ connected: true, recordId: record.id, msg: 'Reconnected', msgType: 'success' });
-                    // Effect 2 will handle the rest (atomic sync)
-                } catch (e) {
-                    console.error('Auto-reconnect failed (refreshList):', e);
+        async function pull(force = false) {
+            if (!current()) return;
+            if (!navigator.onLine) { offline(); return; }
+            if (pulling) { if (force) followUp = true; return; }
+            pulling = true;
+            clearTimeout(pullTimer);
+            removedDuringRead.clear();
+            try {
+                if (!ready) {
+                    state().setSyncState({ transport: 'connecting' });
+                    if (!await ensureGuestSession()) throw new Error('Session unavailable');
                 }
-            } else if (state.sync.recordId) {
-                // Recovered list (no code): membership grants access, connect by id.
-                setSyncState({ connected: true, recordId: state.sync.recordId, msg: 'Reconnected', msgType: 'success' });
+                if (!current()) return;
+                if (!listening) {
+                    // Bound the initial wait for the subscription handshake.
+                    await Promise.race([subscribe(), new Promise(resolve => setTimeout(resolve, 600))]);
+                    if (!current()) return;
+                    closingGap = !subscribed;
+                }
+                const snapshot = new Set(state().items.map(i => i.id));
+                const started = Date.now();
+                const changes = await read(cursor);
+                if (!current()) return;
+                applyEvents();
+                applyMetadata(changes.list);
+                if (changes.full || changes.items.length || changes.deleted.length) {
+                    state().confirmItemBatch(changes.items);
+                    const { items, deletedItemIds } = state();
+                    const deleted = [...deletedItemIds, ...changes.deleted, ...removedDuringRead];
+                    const merged = mergeRemoteItems(items, changes.items, deleted, hasPendingWrite, snapshot, changes.full);
+                    useShopStore.setState({ items: merged });
+                }
+                if (changes.catalog) state().mergeCatalogSnapshot(catalogRows(changes.catalog), started);
+                cursor = changes.cursor;
+                lastRead = Date.now();
+                ready = true;
+                attempts = 0;
+                state().setSyncState({ connected: true, transport: !navigator.onLine ? 'offline' : live ? 'live' : 'polling',
+                    lastSync: lastRead, msg: '', msgType: 'success' });
+                later(live ? 90000 : 10000);
+                void state().checkAndAutoClear();
+                void push();
+            } catch (error) { failed(error); }
+            finally {
+                pulling = false;
+                if (followUp && current()) { followUp = false; void pull(); }
             }
         }
-    };
+
+        const disconnected = (topics: string[]) => {
+            if (!current() || !topics.length) return;
+            live = false;
+            state().setSyncState({ transport: navigator.onLine ? 'polling' : 'offline' });
+            later(4000);
+        };
+        const resume = () => {
+            if (document.hidden) { clearTimeout(pullTimer); return; }
+            if (Date.now() - lastRead > 2000 || !live) void pull();
+            else later(90000);
+        };
+        const online = () => { live = subscribed && client.realtime.isConnected; void pull(true); };
+        const manual = () => {
+            if (!navigator.onLine) { offline(); return; }
+            state().setSyncState({ transport: 'connecting' });
+            itemQueue.flush();
+            if (state().catalogSyncStatus === 'error') void state().retryCatalogChanges();
+            void pull(true);
+        };
+        const unwatch = useShopStore.subscribe((s, old) => {
+            if (!current()) return;
+            if (s.items !== old.items && pulling) {
+                const ids = new Set(s.items.map(i => i.id));
+                old.items.forEach(i => { if (!ids.has(i.id)) removedDuringRead.add(i.id); });
+            }
+            if (s.sync.syncVersion !== old.sync.syncVersion || s.lists !== old.lists &&
+                (activeList()?.pendingName || activeList()?.pendingEmoji)) {
+                clearTimeout(pushTimer);
+                pushTimer = setTimeout(() => void push(), 55);
+            }
+        });
+        client.realtime.onDisconnect = disconnected;
+        window.addEventListener('focus', resume);
+        document.addEventListener('visibilitychange', resume);
+        window.addEventListener('online', online);
+        window.addEventListener('offline', offline);
+        window.addEventListener('haul:sync', manual);
+        void pull();
+        return () => {
+            stopped = true;
+            unwatch();
+            clearTimeout(pullTimer);
+            clearTimeout(pushTimer);
+            clearTimeout(catalogTimer);
+            clearTimeout(itemTimer);
+            if (client.realtime.onDisconnect === disconnected) client.realtime.onDisconnect = undefined;
+            window.removeEventListener('focus', resume);
+            document.removeEventListener('visibilitychange', resume);
+            window.removeEventListener('online', online);
+            window.removeEventListener('offline', offline);
+            window.removeEventListener('haul:sync', manual);
+            void Promise.allSettled(subscriptions.splice(0).map(unsubscribe => unsubscribe()));
+        };
+    }, [id, listId, server, user]);
 }
 
-function handleNotifications(localItems: any[], remoteItems: any[], notifyOnAdd: boolean, notifyOnCheck: boolean, lang: string) {
-    if (!('Notification' in window) || Notification.permission !== 'granted') return;
-
-    const getDisplayName = (i: any) => {
-        if (!i.name) return '???';
-        if (typeof i.name === 'string') return i.name;
-        return i.name[lang] || i.name.es || i.name.ca || i.name.en || '???';
-    };
-
-    let body = '';
-
-    // Added/Unchecked
-    if (notifyOnAdd) {
-        const newOrUnchecked = remoteItems.filter((ri: any) => {
-            const local = localItems.find(li => li.id === ri.id);
-            return (!local && !ri.checked) || (local && local.checked && !ri.checked);
-        });
-        if (newOrUnchecked.length > 0) {
-            body += `+ ${newOrUnchecked.map(getDisplayName).join(', ')}\n`;
-        }
-    }
-
-    // Checked
-    if (notifyOnCheck) {
-        const checked = remoteItems.filter((ri: any) => {
-            const local = localItems.find(li => li.id === ri.id);
-            return local && !local.checked && ri.checked;
-        });
-        if (checked.length > 0) {
-            body += `✓ ${checked.map(getDisplayName).join(', ')}\n`;
-        }
-    }
-
-    if (body) {
-        new Notification('ShoppingList', {
-            body: body.trim(),
-            icon: '/icon-192-maskable.png',
-            badge: '/icon-192-maskable.png',
-            tag: 'shoplist-update', // Prevent spamming duplicate notifications
-            renotify: true
-        } as any);
-
-        if ('vibrate' in navigator) {
-            triggerHaptic(100);
-        }
-    }
+function notify(local: ShopItem | undefined, item: ShopItem) {
+    if (!('Notification' in window) || Notification.permission !== 'granted' || item.inList === false) return;
+    const { notifyOnAdd, notifyOnCheck } = state();
+    const added = notifyOnAdd && !item.checked && (!local || local.checked || local.inList === false);
+    const bought = notifyOnCheck && item.checked && local && !local.checked;
+    if (!added && !bought) return;
+    try {
+        new Notification('Haul', { body: `${added ? '+' : '✓'} ${item.name}`, icon: '/pwa-192x192.png', tag: 'shoplist-update' });
+        triggerHaptic(100);
+    } catch { /* Some mobile browsers only support service-worker notifications. */ }
 }

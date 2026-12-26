@@ -1,0 +1,4 @@
+Type “2 kg apples # green” or paste and review a whole shopping list.
+Share a list with a code, link or QR. Your previous list is kept when you join another.
+See pending changes and retry with one tap.
+Incremental sync reduces traffic and keeps edits to different fields when you reconnect.
