@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">ثبّت Haul على الهاتف المقترن وافتحه مرة واحدة.</string>
+    <string name="connecting">جارٍ الاتصال بالهاتف…</string>
+    <string name="offline">الهاتف غير متصل</string>
+    <string name="not_confirmed">لم يؤكد الهاتف التغيير</string>
+    <string name="retry">إعادة المحاولة</string>
+    <string name="refresh">تحديث</string>
+    <string name="empty">القائمة فارغة</string>
+    <string name="done">تم شراء كل شيء</string>
+    <string name="bought">تم شراؤه</string>
+    <string name="pending">جارٍ الإرسال…</string>
+    <string name="read_only">للقراءة فقط</string>
+    <string name="uncheck">إعادة إلى القائمة</string>
+    <string name="check">تحديد كمشترى</string>
+    <string name="my_lists">قوائمي</string>
+    <string name="pick">تبديل القائمة</string>
+    <string name="opening">جارٍ الفتح…</string>
+    <string name="shared_selection">تُفتح على الهاتف أيضًا</string>
+    <string name="cached">نسخة محفوظة</string>
+    <string name="needs_phone">يلزم الهاتف</string>
+    <string name="loading_list">جارٍ مزامنة القائمة…</string>
+    <string name="local">محلية</string>
+    <string name="on_phone">على الهاتف</string>
+    <string name="back">رجوع</string>
+    <string name="active">القائمة الحالية</string>
+    <string name="progress">تم شراء %1$s من %2$s</string>
+    <string name="on_device">محفوظ على الهاتف · الخادم غير متصل</string>
+    <string name="server_unavailable">الخادم غير متاح</string>
+</resources>

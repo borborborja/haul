@@ -1,0 +1,4 @@
+Wear OS detecta Haul en el móvil vinculado y adopta su idioma y orden de productos.
+Toca el nombre de la lista en el reloj para cambiarla en ambos dispositivos.
+Consulta las copias guardadas sin el móvil. Si falla el servidor, el móvil guarda las compras de tus listas.
+Actualiza las dos aplicaciones para usar el selector.

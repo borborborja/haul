@@ -1,5 +1,5 @@
 <resources>
-    <string name="open_phone">Obre Haul al mòbil vinculat.</string>
+    <string name="open_phone">Instal·la Haul al mòbil vinculat i obre’l un cop.</string>
     <string name="connecting">Connectant amb el mòbil…</string>
     <string name="offline">Mòbil desconnectat</string>
     <string name="not_confirmed">El mòbil no ha confirmat el canvi</string>
@@ -12,4 +12,18 @@
     <string name="read_only">Només lectura</string>
     <string name="uncheck">Torna a la llista</string>
     <string name="check">Marca com a comprat</string>
+    <string name="my_lists">Les meves llistes</string>
+    <string name="pick">Canvia de llista</string>
+    <string name="opening">Obrint…</string>
+    <string name="shared_selection">També s’obre al mòbil</string>
+    <string name="cached">Còpia desada</string>
+    <string name="needs_phone">Cal el mòbil</string>
+    <string name="loading_list">Sincronitzant la llista…</string>
+    <string name="local">Local</string>
+    <string name="on_phone">Al mòbil</string>
+    <string name="back">Enrere</string>
+    <string name="active">Llista activa</string>
+    <string name="progress">%1$s de %2$s comprats</string>
+    <string name="on_device">Desat al mòbil · sense servidor</string>
+    <string name="server_unavailable">Servidor no disponible</string>
 </resources>

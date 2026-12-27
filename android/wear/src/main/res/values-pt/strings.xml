@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">Instale o Haul no celular pareado e abra o app uma vez.</string>
+    <string name="connecting">Conectando ao celular…</string>
+    <string name="offline">Celular offline</string>
+    <string name="not_confirmed">Sem confirmação do celular</string>
+    <string name="retry">Tentar novamente</string>
+    <string name="refresh">Atualizar</string>
+    <string name="empty">A lista está vazia</string>
+    <string name="done">Tudo comprado</string>
+    <string name="bought">Comprados</string>
+    <string name="pending">Enviando…</string>
+    <string name="read_only">Somente leitura</string>
+    <string name="uncheck">Devolver à lista</string>
+    <string name="check">Marcar como comprado</string>
+    <string name="my_lists">Minhas listas</string>
+    <string name="pick">Trocar de lista</string>
+    <string name="opening">Abrindo…</string>
+    <string name="shared_selection">Também abre no celular</string>
+    <string name="cached">Cópia salva</string>
+    <string name="needs_phone">Requer celular</string>
+    <string name="loading_list">Sincronizando lista…</string>
+    <string name="local">Local</string>
+    <string name="on_phone">No celular</string>
+    <string name="back">Voltar</string>
+    <string name="active">Lista ativa</string>
+    <string name="progress">%1$s de %2$s comprados</string>
+    <string name="on_device">Salvo no celular · servidor offline</string>
+    <string name="server_unavailable">Servidor indisponível</string>
+</resources>

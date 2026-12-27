@@ -34,7 +34,7 @@ Haul is one product across three clients sharing a single backend: a responsive 
 - **Views** — list, compact and grid; **auto-clean** of bought items.
 - **Light & Dark** themes, **15 languages** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Android home-screen widgets**, including a Shop-mode widget.
-- **Wear OS** — view quantities and notes, check off an item or return it to the list. Install the matching APK on your paired phone.
+- **Wear OS** — install both APKs from the [same release](https://github.com/borborborja/haul/releases/latest). Your watch picks up your phone’s lists, language and item order. Tap the list name to switch on both devices, check off products or browse saved copies offline.
 
 ### Get it
 - **Web / PWA:** run the Docker image (below) and open it in the browser → *Add to Home Screen* to install.
@@ -69,7 +69,7 @@ Haul és un sol producte amb tres clients que comparteixen un backend: una **app
 - **Vistes** — llista, compacta i graella; **autoneteja** dels productes comprats.
 - Temes **Clar i Fosc**, **15 idiomes** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Widgets** per a la pantalla d'inici d'Android, inclòs un widget de mode compra.
-- **Wear OS** — consulta quantitats i notes, marca productes com a comprats o torna’ls a la llista. Instal·la també l’APK de la mateixa versió al mòbil vinculat.
+- **Wear OS** — instal·la els dos APK de la [mateixa versió](https://github.com/borborborja/haul/releases/latest). El rellotge adopta les llistes, l’idioma i l’ordre dels productes del mòbil. Toca el nom de la llista per canviar-la als dos dispositius, marca les compres o consulta les còpies desades sense connexió.
 
 ### Com obtenir-lo
 - **Web / PWA:** executa la imatge Docker (a sota) i obre-la al navegador → *Afegir a la pantalla d'inici* per instal·lar-la.
@@ -96,7 +96,7 @@ Haul es un único producto con tres clientes que comparten un backend: una **app
 - **Vistas** — lista, compacta y cuadrícula; **autolimpieza** de lo comprado.
 - Temas **Claro y Oscuro**, **15 idiomas** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Widgets** para la pantalla de inicio de Android, incluido un widget de modo compra.
-- **Wear OS** — consulta cantidades y notas, marca productos como comprados o devuélvelos a la lista. Instala también el APK de la misma versión en el móvil vinculado.
+- **Wear OS** — instala los dos APK de la [misma versión](https://github.com/borborborja/haul/releases/latest). El reloj adopta las listas, el idioma y el orden de los productos del móvil. Toca el nombre de la lista para cambiarla en ambos dispositivos, marca las compras o consulta las copias guardadas sin conexión.
 
 ### Cómo obtenerlo
 - **Web / PWA:** ejecuta la imagen Docker (abajo) y ábrela en el navegador → *Añadir a pantalla de inicio* para instalarla.

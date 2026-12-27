@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">페어링된 휴대전화에 Haul을 설치하고 한 번 열어 주세요.</string>
+    <string name="connecting">휴대전화에 연결 중…</string>
+    <string name="offline">휴대전화 오프라인</string>
+    <string name="not_confirmed">휴대전화에서 응답이 없어요</string>
+    <string name="retry">다시 시도</string>
+    <string name="refresh">새로고침</string>
+    <string name="empty">목록이 비어 있어요</string>
+    <string name="done">모두 구매했어요</string>
+    <string name="bought">구매 완료</string>
+    <string name="pending">전송 중…</string>
+    <string name="read_only">읽기 전용</string>
+    <string name="uncheck">목록에 다시 넣기</string>
+    <string name="check">구매 완료로 표시</string>
+    <string name="my_lists">내 목록</string>
+    <string name="pick">목록 전환</string>
+    <string name="opening">여는 중…</string>
+    <string name="shared_selection">휴대전화에서도 열려요</string>
+    <string name="cached">저장된 사본</string>
+    <string name="needs_phone">휴대전화 필요</string>
+    <string name="loading_list">목록 동기화 중…</string>
+    <string name="local">로컬</string>
+    <string name="on_phone">휴대전화에 있음</string>
+    <string name="back">뒤로</string>
+    <string name="active">현재 목록</string>
+    <string name="progress">%2$s개 중 %1$s개 구매 완료</string>
+    <string name="on_device">휴대전화에 저장됨 · 서버 오프라인</string>
+    <string name="server_unavailable">서버에 연결할 수 없어요</string>
+</resources>

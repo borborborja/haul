@@ -1,0 +1,4 @@
+Wear OS detecta Haul al mòbil vinculat i adopta l’idioma i l’ordre dels productes.
+Toca el nom de la llista al rellotge per canviar-la als dos dispositius.
+Pots consultar les còpies desades sense el mòbil. Si falla el servidor, el mòbil desa les compres de les llistes pròpies.
+Actualitza les dues aplicacions per tenir el selector.

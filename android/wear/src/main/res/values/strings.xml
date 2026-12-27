@@ -1,6 +1,6 @@
 <resources>
     <string name="app_name" translatable="false">Haul</string>
-    <string name="open_phone">Open Haul on your paired phone.</string>
+    <string name="open_phone">Install Haul on your paired phone and open it once.</string>
     <string name="connecting">Connecting to phone…</string>
     <string name="offline">Phone offline</string>
     <string name="not_confirmed">No confirmation from phone</string>
@@ -13,4 +13,18 @@
     <string name="read_only">Read only</string>
     <string name="uncheck">Return to list</string>
     <string name="check">Mark as bought</string>
+    <string name="my_lists">My lists</string>
+    <string name="pick">Change list</string>
+    <string name="opening">Opening…</string>
+    <string name="shared_selection">Opens on your phone too</string>
+    <string name="cached">Saved copy</string>
+    <string name="needs_phone">Phone needed</string>
+    <string name="loading_list">Syncing list…</string>
+    <string name="local">Local</string>
+    <string name="on_phone">On phone</string>
+    <string name="back">Back</string>
+    <string name="active">Active list</string>
+    <string name="progress">%1$s of %2$s bought</string>
+    <string name="on_device">Saved on phone · server offline</string>
+    <string name="server_unavailable">Server unavailable</string>
 </resources>

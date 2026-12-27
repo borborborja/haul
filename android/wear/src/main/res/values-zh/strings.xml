@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">请在已配对的手机上安装 Haul 并打开一次。</string>
+    <string name="connecting">正在连接手机…</string>
+    <string name="offline">手机已离线</string>
+    <string name="not_confirmed">手机未确认</string>
+    <string name="retry">重试</string>
+    <string name="refresh">刷新</string>
+    <string name="empty">清单为空</string>
+    <string name="done">已全部购买</string>
+    <string name="bought">已购买</string>
+    <string name="pending">正在发送…</string>
+    <string name="read_only">只读</string>
+    <string name="uncheck">放回清单</string>
+    <string name="check">标为已购买</string>
+    <string name="my_lists">我的清单</string>
+    <string name="pick">切换清单</string>
+    <string name="opening">正在打开…</string>
+    <string name="shared_selection">也会在手机上打开</string>
+    <string name="cached">已保存的副本</string>
+    <string name="needs_phone">需要连接手机</string>
+    <string name="loading_list">正在同步清单…</string>
+    <string name="local">本地</string>
+    <string name="on_phone">在手机上</string>
+    <string name="back">返回</string>
+    <string name="active">当前清单</string>
+    <string name="progress">已购买 %1$s 件，共 %2$s 件</string>
+    <string name="on_device">已保存到手机 · 服务器离线</string>
+    <string name="server_unavailable">服务器不可用</string>
+</resources>

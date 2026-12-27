@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">Installa Haul sul telefono associato e apri l’app una volta.</string>
+    <string name="connecting">Connessione al telefono…</string>
+    <string name="offline">Telefono offline</string>
+    <string name="not_confirmed">Nessuna conferma dal telefono</string>
+    <string name="retry">Riprova</string>
+    <string name="refresh">Aggiorna</string>
+    <string name="empty">La lista è vuota</string>
+    <string name="done">Tutto comprato</string>
+    <string name="bought">Acquistati</string>
+    <string name="pending">Invio…</string>
+    <string name="read_only">Sola lettura</string>
+    <string name="uncheck">Rimetti in lista</string>
+    <string name="check">Segna come acquistato</string>
+    <string name="my_lists">Le mie liste</string>
+    <string name="pick">Cambia lista</string>
+    <string name="opening">Apertura…</string>
+    <string name="shared_selection">Si apre anche sul telefono</string>
+    <string name="cached">Copia salvata</string>
+    <string name="needs_phone">Serve il telefono</string>
+    <string name="loading_list">Sincronizzazione…</string>
+    <string name="local">Locale</string>
+    <string name="on_phone">Sul telefono</string>
+    <string name="back">Indietro</string>
+    <string name="active">Lista attiva</string>
+    <string name="progress">%1$s su %2$s acquistati</string>
+    <string name="on_device">Salvato sul telefono · server offline</string>
+    <string name="server_unavailable">Server non disponibile</string>
+</resources>

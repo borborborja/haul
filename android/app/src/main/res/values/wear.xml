@@ -1,0 +1,6 @@
+<resources>
+    <!-- Advertise the phone even when its activity is closed. Keep in sync with WearPaths.PHONE. -->
+    <string-array name="android_wear_capabilities" translatable="false">
+        <item>haul_phone_lists</item>
+    </string-array>
+</resources>

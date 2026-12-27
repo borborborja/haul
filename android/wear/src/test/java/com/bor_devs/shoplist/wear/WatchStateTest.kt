@@ -4,6 +4,10 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class WatchStateTest {
+    private fun apply(name: String, rows: String, id: String, ts: Long, source: String?, canCheck: Boolean, live: Boolean) {
+        WearTransfer.parse(name, rows, id, ts, source, canCheck)?.let { WearRepo.receive(it, live) }
+    }
+
     private val item = WItem("item", "Pomes", quantity = "2 kg", note = "Verdes")
     private val list = WearSnapshot("Casa", listOf(item), "list", 10, "phone", true)
     private val ready = WatchState(list, Link.READY)
@@ -64,19 +68,19 @@ class WatchStateTest {
         val source = "phone"
         val json = """[{"id":"item","name":"Pomes"}]"""
         try {
-            WearRepo.apply("Casa", json, "list", 1, source, true, true)
+            apply("Casa", json, "list", 1, source, true, true)
             val state = WearRepo.state.value
             val row = state.snapshot!!.items.single()
             val first = WearRepo.sending(state, row)!!
             assertNull(WearRepo.sending(state, row))
-            WearRepo.apply("Casa", "[]", "list", 2, source, true, true)
-            WearRepo.apply("Casa", json, "list", 3, source, true, true)
+            apply("Casa", "[]", "list", 2, source, true, true)
+            apply("Casa", json, "list", 3, source, true, true)
             val second = WearRepo.sending(WearRepo.state.value, row)!!
             WearRepo.fail(row.id, first)
             assertEquals(Link.READY, WearRepo.state.value.link)
             assertSame(second, WearRepo.state.value.sending[row.id])
             for (bad in listOf("[", """[{"id":"x","name":"A"},{"id":"x","name":"B"}]""", """[{"id":"","name":"B"}]""")) {
-                WearRepo.apply("Casa", bad, "list", 4, source, true, true)
+                apply("Casa", bad, "list", 4, source, true, true)
                 assertEquals(3L, WearRepo.state.value.snapshot!!.timestamp)
             }
             WearRepo.fail(row.id, second)

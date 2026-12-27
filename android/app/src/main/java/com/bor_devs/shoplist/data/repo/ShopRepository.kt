@@ -63,6 +63,7 @@ import com.bor_devs.shoplist.domain.SyncHistoryItem
 import com.bor_devs.shoplist.domain.SyncState
 import com.bor_devs.shoplist.ui.widget.WidgetUpdater
 import com.bor_devs.shoplist.util.NotificationHelper
+import com.bor_devs.shoplist.wear.PhoneLists
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -70,6 +71,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
@@ -212,7 +214,11 @@ class ShopRepository @Inject constructor(
     private var writeJob: Job? = null
     private var retryWriteJob: Job? = null
     private var promoteJob: Job? = null
-    private val foreground = MutableStateFlow(false)
+    private val phoneVisible = MutableStateFlow(false)
+    private val watchVisible = MutableStateFlow(false)
+    private val foreground = combine(phoneVisible, watchVisible) { phone, watch -> phone || watch }
+        .stateIn(scope, SharingStarted.Eagerly, false)
+    private var watchTimeout: Job? = null
     private var lastMetaUpdate = 0L
     private val batchIds = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
     private val pullDeletes = mutableSetOf<String>()
@@ -294,6 +300,7 @@ class ShopRepository @Inject constructor(
     private val initializeLock = Mutex()
     private val authLock = Mutex()
     private val listLock = Mutex()
+    private val wearLock = Mutex()
 
     suspend fun initialize() {
       initializeLock.withLock {
@@ -317,10 +324,15 @@ class ShopRepository @Inject constructor(
             prefs.setActiveListId("default")
         }
 
-        // One Data Layer update per burst, including list switches.
+        // A newly invited list, a deletion or a preference change can leave
+        // the active rows untouched. Publish a coherent view after each burst.
         scope.launch {
-            combine(items, _listName, activeListId, _isGuest, _shareMode) { _, _, _, _, _ -> Unit }
-                .collectLatest {
+            val lists = prefs.data.map { PhoneLists.from(it) }.distinctUntilChanged()
+            val connection = combine(_isGuest, _shareMode, _sync.map { it.transport }.distinctUntilChanged()) {
+                guest, mode, transport -> Triple(guest, mode, transport)
+            }
+            combine(items, _listName, lists, connection) { _, _, _, _ -> Unit }
+                .conflate().collect {
                     delay(100)
                     publishWearSnapshot(force = false)
                 }
@@ -365,8 +377,8 @@ class ShopRepository @Inject constructor(
     }
 
     fun setForeground(visible: Boolean) {
-        val resumed = visible && !foreground.value
-        foreground.value = visible
+        val resumed = visible && !phoneVisible.value
+        phoneVisible.value = visible
         if (!resumed || !initialized || !pb.hasServer) return
         val current = _sync.value
         if (current.connected) {
@@ -375,6 +387,18 @@ class ShopRepository @Inject constructor(
         if (settingsCache?.auth?.isLoggedIn == true && now() - lastMembershipRead > 60_000L) scope.launch {
             reconcileAccountLists()
             refreshInvites()
+        }
+    }
+
+    /** Keep public lists and HTTP fallback live while shopping from the
+     * wrist. An interrupted connection cannot leave polling running forever. */
+    @Synchronized
+    internal fun watchInUse() {
+        watchTimeout?.cancel()
+        watchVisible.value = true
+        watchTimeout = scope.launch {
+            delay(65_000)
+            watchVisible.value = false
         }
     }
 
@@ -517,12 +541,14 @@ class ShopRepository @Inject constructor(
         if (text.isNotEmpty()) createProduct(text, category ?: DefaultCatalog.guessCategory(text))
     }
 
-    suspend fun publishWearSnapshot(force: Boolean = true) {
-        listLock.withLock {
-            val state = prefs.snapshot()
-            wearBridge.pushSnapshot(state.activeListId, _listName.value, itemDao.getAll().map { it.toDomain() },
-                !_isGuest.value || _shareMode.value in setOf("shop", "plan"), force)
-        }
+    internal suspend fun wearSnapshot() = listLock.withLock {
+        val settings = PhoneLists.from(prefs.snapshot())
+        settings.snapshot(_listName.value, itemDao.getAll().map { it.toDomain() }, _isGuest.value,
+            _shareMode.value, _sync.value.transport)
+    }
+
+    suspend fun publishWearSnapshot(force: Boolean = true) = wearLock.withLock {
+        wearBridge.pushSnapshot(wearSnapshot(), force)
     }
 
     fun toggleCheck(id: String, desired: Boolean? = null, expectedListId: String? = null) = scope.launch {
@@ -1260,9 +1286,10 @@ class ShopRepository @Inject constructor(
     }
 
     /** Make another saved list the active one, swapping items through the cache. */
-    fun switchList(id: String) = scope.launch {
+    fun switchList(id: String, expectedListId: String? = null) = scope.launch {
       listLock.withLock {
         val s = prefs.snapshot()
+        if (expectedListId != null && expectedListId != s.activeListId) return@launch
         if (id == s.activeListId) return@launch
         val target = s.lists.firstOrNull { it.id == id } ?: return@launch
         goLocal()

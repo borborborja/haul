@@ -12,13 +12,13 @@ El servidor elimina las identidades de invitado sin listas tras 90 días de inac
 
 | Imagen | Publicación |
 |---|---|
-| `ghcr.io/borborborja/haul:1.14.1` | Versión fijada por el tag de Git `v1.14.1` |
+| `ghcr.io/borborborja/haul:1.15.0` | Versión fijada por el tag de Git `v1.15.0` |
 | `ghcr.io/borborborja/haul:1.14` | Versión más reciente de la serie 1.14 |
 | `ghcr.io/borborborja/haul:main` | Cada cambio del servidor o la web en `main` |
 | `ghcr.io/borborborja/haul:latest` | Compilaciones de `main` y de versiones etiquetadas |
 | `ghcr.io/borborborja/haul:sha-<sha>` | Compilación identificada por el hash corto del commit |
 
-Para evitar actualizaciones inesperadas, fija `SHOPLIST_IMAGE=ghcr.io/borborborja/haul:1.14.1` en `.env`. Cambia esta variable antes de instalar otra versión.
+Para evitar actualizaciones inesperadas, fija `SHOPLIST_IMAGE=ghcr.io/borborborja/haul:1.15.0` en `.env`. Cambia esta variable antes de instalar otra versión.
 
 ## Primer despliegue
 
@@ -72,8 +72,8 @@ Android actualiza Room hasta la versión 6 y conserva las ediciones pendientes a
 
 1. Sincroniza las versiones de `web/package.json`, `web/package-lock.json`, `web/src/data/version.ts`, los dos módulos de Android, los metadatos y los registros de cambios.
 2. Ejecuta las [pruebas locales](../README.md#verify-changes), sube el commit a `main` y comprueba los dos workflows.
-3. Etiqueta el commit verificado y publica el tag. Para la versión 1.14.1 se usa `git tag v1.14.1` seguido de `git push origin v1.14.1`.
-4. Comprueba que se pueden descargar la imagen `ghcr.io/borborborja/haul:1.14.1` y los dos APK firmados.
+3. Etiqueta el commit verificado y publica el tag. Para la versión 1.15.0 se usa `git tag v1.15.0` seguido de `git push origin v1.15.0`.
+4. Comprueba que se pueden descargar la imagen `ghcr.io/borborborja/haul:1.15.0` y los dos APK firmados.
 
 ## Backup de datos
 

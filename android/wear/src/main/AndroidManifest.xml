@@ -18,6 +18,7 @@
 
         <activity
             android:name=".presentation.WearMainActivity"
+            android:taskAffinity="com.bor_devs.shoplist.wear.shopping"
             android:exported="true"
             android:theme="@style/MainActivityTheme">
             <intent-filter>

@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">জোড়া লাগানো ফোনে Haul ইনস্টল করে একবার খুলুন।</string>
+    <string name="connecting">ফোনে সংযোগ হচ্ছে…</string>
+    <string name="offline">ফোন অফলাইন</string>
+    <string name="not_confirmed">ফোন থেকে নিশ্চিতকরণ আসেনি</string>
+    <string name="retry">আবার চেষ্টা করুন</string>
+    <string name="refresh">রিফ্রেশ করুন</string>
+    <string name="empty">তালিকা খালি</string>
+    <string name="done">সব কেনা হয়েছে</string>
+    <string name="bought">কেনা হয়েছে</string>
+    <string name="pending">পাঠানো হচ্ছে…</string>
+    <string name="read_only">শুধু পড়া যাবে</string>
+    <string name="uncheck">তালিকায় ফেরান</string>
+    <string name="check">কেনা হয়েছে হিসেবে চিহ্নিত করুন</string>
+    <string name="my_lists">আমার তালিকা</string>
+    <string name="pick">তালিকা বদলান</string>
+    <string name="opening">খোলা হচ্ছে…</string>
+    <string name="shared_selection">ফোনেও খুলবে</string>
+    <string name="cached">সংরক্ষিত কপি</string>
+    <string name="needs_phone">ফোন প্রয়োজন</string>
+    <string name="loading_list">তালিকা সিঙ্ক হচ্ছে…</string>
+    <string name="local">স্থানীয়</string>
+    <string name="on_phone">ফোনে</string>
+    <string name="back">ফিরুন</string>
+    <string name="active">চলতি তালিকা</string>
+    <string name="progress">%2$sটির মধ্যে %1$sটি কেনা হয়েছে</string>
+    <string name="on_device">ফোনে সংরক্ষিত · সার্ভার অফলাইন</string>
+    <string name="server_unavailable">সার্ভার পাওয়া যাচ্ছে না</string>
+</resources>

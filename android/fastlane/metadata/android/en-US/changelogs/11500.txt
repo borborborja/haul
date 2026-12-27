@@ -1,0 +1,4 @@
+Wear OS finds Haul on your paired phone and follows its language and item order.
+Tap the list name on your watch to switch lists on both devices.
+Browse saved copies without your phone. If the server goes offline, your phone saves purchases on your own lists.
+Update both apps to use the list switcher.

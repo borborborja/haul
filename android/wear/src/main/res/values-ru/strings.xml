@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">Установите Haul на сопряжённый телефон и откройте приложение один раз.</string>
+    <string name="connecting">Подключение к телефону…</string>
+    <string name="offline">Телефон не в сети</string>
+    <string name="not_confirmed">Нет подтверждения с телефона</string>
+    <string name="retry">Повторить</string>
+    <string name="refresh">Обновить</string>
+    <string name="empty">Список пуст</string>
+    <string name="done">Всё куплено</string>
+    <string name="bought">Куплено</string>
+    <string name="pending">Отправка…</string>
+    <string name="read_only">Только чтение</string>
+    <string name="uncheck">Вернуть в список</string>
+    <string name="check">Отметить как купленное</string>
+    <string name="my_lists">Мои списки</string>
+    <string name="pick">Сменить список</string>
+    <string name="opening">Открытие…</string>
+    <string name="shared_selection">Откроется и на телефоне</string>
+    <string name="cached">Копия</string>
+    <string name="needs_phone">Нужен телефон</string>
+    <string name="loading_list">Синхронизация…</string>
+    <string name="local">Локальный</string>
+    <string name="on_phone">На телефоне</string>
+    <string name="back">Назад</string>
+    <string name="active">Текущий список</string>
+    <string name="progress">Куплено %1$s из %2$s</string>
+    <string name="on_device">Сохранено на телефоне · сервер не в сети</string>
+    <string name="server_unavailable">Сервер недоступен</string>
+</resources>

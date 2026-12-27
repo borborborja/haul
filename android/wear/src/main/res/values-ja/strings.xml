@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">ペア設定したスマートフォンに Haul をインストールし、一度開いてください。</string>
+    <string name="connecting">スマートフォンに接続中…</string>
+    <string name="offline">スマートフォンがオフラインです</string>
+    <string name="not_confirmed">スマートフォンから応答がありません</string>
+    <string name="retry">再試行</string>
+    <string name="refresh">更新</string>
+    <string name="empty">リストは空です</string>
+    <string name="done">すべて購入済み</string>
+    <string name="bought">購入済み</string>
+    <string name="pending">送信中…</string>
+    <string name="read_only">読み取り専用</string>
+    <string name="uncheck">リストに戻す</string>
+    <string name="check">購入済みにする</string>
+    <string name="my_lists">マイリスト</string>
+    <string name="pick">リストを切り替える</string>
+    <string name="opening">開いています…</string>
+    <string name="shared_selection">スマートフォンでも開きます</string>
+    <string name="cached">保存済みのコピー</string>
+    <string name="needs_phone">スマートフォンが必要です</string>
+    <string name="loading_list">リストを同期中…</string>
+    <string name="local">ローカル</string>
+    <string name="on_phone">スマートフォン上</string>
+    <string name="back">戻る</string>
+    <string name="active">現在のリスト</string>
+    <string name="progress">%2$s 件中 %1$s 件購入済み</string>
+    <string name="on_device">スマートフォンに保存済み · サーバーがオフラインです</string>
+    <string name="server_unavailable">サーバーに接続できません</string>
+</resources>

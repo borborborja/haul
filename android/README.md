@@ -1,6 +1,6 @@
 # Haul for Android and Wear OS
 
-The Android app works locally and with a [self-hosted Haul server](../backend/DEPLOY.md). The Wear OS companion follows the active list on a paired phone.
+The Android app works locally and with a [self-hosted Haul server](../backend/DEPLOY.md). The Wear OS companion automatically uses the lists and shopping preferences on your paired phone.
 
 ## Start a list
 
@@ -13,7 +13,12 @@ The Android app works locally and with a [self-hosted Haul server](../backend/DE
 
 Install the phone APK on Android 7+ and the Wear OS APK on a paired watch running Wear OS 3+ with Google Play services. Use matching signed builds from the [same release](https://github.com/borborborja/haul/releases/latest). Open Haul on the phone and then the watch.
 
-The watch shows quantities, short notes and shopping progress. Tap a product to mark it bought and tap it again in the bought section to return it. The watch waits for the phone to confirm. If disconnected, it displays the last list available and offers a retry. The phone can still record changes while the server is offline.
+- **Set up once on the phone.** Choose local mode or sign in to your server, then create or join lists. The watch finds the paired phone and uses Haul’s language, product order and preference for showing bought items inline. The phone keeps your account, server address and invite codes.
+- **Switch lists.** With more than one list, tap the name at the top of the watch. The picker shows each saved list and its last known progress. A list that has never been opened on the phone may need to load first. Selecting it opens it on both devices. Opening a list on the phone updates the watch too.
+- **Shop together.** Tap a product to buy it or tap it again to return it. The watch shows quantities and short notes, waits for confirmation from the phone and respects read-only links. The phone handles server updates.
+- **When disconnected.** If the phone is unavailable, you can still browse saved copies in read-only mode. Once connected, the watch follows the phone’s current list. If only the server is down, the phone queues changes to your own lists. Guest links need the server for edits.
+
+If no lists appear, make sure your watch is paired, open Haul once on the phone, then tap **Try again** on the watch. A phone running 1.14 can only share the active list.
 
 ## Development
 
@@ -23,13 +28,15 @@ Use JDK 17, Android SDK 35 and the Gradle wrapper in this directory.
 ./gradlew :app:assembleDebug :wear:assembleDebug
 ./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest
 ./gradlew :app:lintDebug :wear:lintDebug
-# With a disposable Android phone emulator running
+# Run each suite with only its respective disposable emulator connected.
+# The Wear OS suite uses Google Play services to round-trip two large lists.
 ./gradlew :app:connectedDebugAndroidTest
+./gradlew :wear:connectedDebugAndroidTest
 ```
 
 The two modules share the application ID `com.bor_devs.shoplist`, a signing certificate and the Data Layer protocol in `shared/src/main/kotlin`. Release signing reads the untracked `app/keystore.properties`. Use separate test devices for debug builds unless they are signed with your release key.
 
-The phone uses Jetpack Compose, Hilt, Room and DataStore. `ShopRepository` coordinates a per-list write queue, PocketBase SSE subscriptions, incremental reads and the full-read fallback for older servers. The watch receives a snapshot of the active list and sends an item ID, list ID and desired state.
+The phone uses Jetpack Compose, Hilt, Room and DataStore. `ShopRepository` coordinates a per-list write queue, PocketBase SSE subscriptions, incremental reads and the full-read fallback for older servers. The phone publishes one Data Layer item containing the active list and a directory with saved copies. Large payloads use compressed assets. The watch sends the previous and requested list IDs for a switch, or the list ID, item ID and desired state for a purchase. The phone validates the active list under the same lock used by its own UI.
 
 ## License
 

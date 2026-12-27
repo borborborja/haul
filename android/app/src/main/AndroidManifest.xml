@@ -78,7 +78,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- Wear OS companion: receives toggle/refresh from the watch -->
+        <!-- Wear OS companion: receives refreshes, list selections and purchases from the watch -->
         <service
             android:name=".wear.WearMessageService"
             android:exported="true">

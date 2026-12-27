@@ -10,6 +10,8 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 @EntryPoint
 @InstallIn(SingletonComponent::class)
@@ -18,30 +20,44 @@ interface WearServiceEntryPoint {
     @AppScope fun appScope(): CoroutineScope
 }
 
-/** Receives toggle / refresh requests from the watch and applies them via the repo. */
+/** Use the same session, list lock, Room transactions and write queue as the phone UI. */
+internal suspend fun ShopRepository.handleWearMessage(path: String, payload: ByteArray) {
+    // A watch can wake the phone process without starting an activity.
+    initialize()
+    watchInUse()
+    when (path) {
+        WearPaths.SELECT -> {
+            val command = WatchSelect.decode(payload) ?: return
+            switchList(command.toId, expectedListId = command.fromId).join()
+        }
+        WearPaths.CHECK -> {
+            val command = WatchCheck.decode(payload) ?: return
+            toggleCheck(command.itemId, command.checked, command.listId).join()
+        }
+        WearPaths.TOGGLE -> {
+            // v1.13 watches can only buy an item on the active list.
+            val id = payload.toString(Charsets.UTF_8)
+            if (id.isBlank()) return
+            toggleCheck(id, desired = true).join()
+        }
+        WearPaths.REQUEST -> refresh()
+        WearPaths.VISIBLE -> return // Renew the visibility timeout without resending the list.
+        else -> return
+    }
+    // A stale request also receives the authoritative state, never a made-up list.
+    publishWearSnapshot()
+}
+
 class WearMessageService : WearableListenerService() {
     override fun onMessageReceived(event: MessageEvent) {
         val path = event.path
-        if (path !in setOf(WearPaths.CHECK, WearPaths.TOGGLE, WearPaths.REQUEST)) return
+        if (path !in setOf(WearPaths.CHECK, WearPaths.TOGGLE, WearPaths.REQUEST, WearPaths.SELECT, WearPaths.VISIBLE)) return
         val payload = event.data
         val ep = EntryPointAccessors.fromApplication(applicationContext, WearServiceEntryPoint::class.java)
-        ep.appScope().launch {
-            val repo = ep.shopRepository()
-            // A Data Layer message can start the process without an Activity.
-            // Restore auth/list state before mutating or replying to the watch.
-            repo.initialize()
-            when (path) {
-                WearPaths.CHECK -> WatchCheck.decode(payload)?.let { command ->
-                    repo.toggleCheck(command.itemId, command.checked, command.listId).join()
-                }
-                WearPaths.TOGGLE -> {
-                    // Older watches display only products still to buy.
-                    val id = payload.toString(Charsets.UTF_8)
-                    if (id.isNotBlank()) repo.toggleCheck(id, desired = true).join()
-                }
-                WearPaths.REQUEST -> repo.refresh()
-            }
-            repo.publishWearSnapshot()
-        }
+        val delivery = ep.appScope().launch { ep.shopRepository().handleWearMessage(path, payload) }
+        // WearableListenerService calls us on its own HandlerThread. A cold
+        // process needs to stay bound until Room has accepted the change.
+        // Leave slow server work in the app scope if the time budget expires.
+        runBlocking { withTimeoutOrNull(8_000) { delivery.join() } }
     }
 }

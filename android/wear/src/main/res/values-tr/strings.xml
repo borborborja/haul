@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">Eşleştirilmiş telefona Haul’u yükleyip bir kez açın.</string>
+    <string name="connecting">Telefona bağlanıyor…</string>
+    <string name="offline">Telefon çevrimdışı</string>
+    <string name="not_confirmed">Telefon onaylamadı</string>
+    <string name="retry">Tekrar dene</string>
+    <string name="refresh">Yenile</string>
+    <string name="empty">Liste boş</string>
+    <string name="done">Hepsi alındı</string>
+    <string name="bought">Alınanlar</string>
+    <string name="pending">Gönderiliyor…</string>
+    <string name="read_only">Salt okunur</string>
+    <string name="uncheck">Listeye geri ekle</string>
+    <string name="check">Alındı olarak işaretle</string>
+    <string name="my_lists">Listelerim</string>
+    <string name="pick">Listeyi değiştir</string>
+    <string name="opening">Açılıyor…</string>
+    <string name="shared_selection">Telefonda da açılır</string>
+    <string name="cached">Kayıtlı kopya</string>
+    <string name="needs_phone">Telefon gerekli</string>
+    <string name="loading_list">Liste eşitleniyor…</string>
+    <string name="local">Yerel</string>
+    <string name="on_phone">Telefonda</string>
+    <string name="back">Geri</string>
+    <string name="active">Etkin liste</string>
+    <string name="progress">%2$s üründen %1$s tanesi alındı</string>
+    <string name="on_device">Telefona kaydedildi · sunucu çevrimdışı</string>
+    <string name="server_unavailable">Sunucuya ulaşılamıyor</string>
+</resources>

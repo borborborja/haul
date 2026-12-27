@@ -1,5 +1,5 @@
 <resources>
-    <string name="open_phone">Abre Haul en el móvil vinculado.</string>
+    <string name="open_phone">Instala Haul en el móvil vinculado y ábrelo una vez.</string>
     <string name="connecting">Conectando con el móvil…</string>
     <string name="offline">Móvil sin conexión</string>
     <string name="not_confirmed">El móvil no ha confirmado el cambio</string>
@@ -12,4 +12,18 @@
     <string name="read_only">Solo lectura</string>
     <string name="uncheck">Volver a la lista</string>
     <string name="check">Marcar como comprado</string>
+    <string name="my_lists">Mis listas</string>
+    <string name="pick">Cambiar de lista</string>
+    <string name="opening">Abriendo…</string>
+    <string name="shared_selection">También se abre en el móvil</string>
+    <string name="cached">Copia guardada</string>
+    <string name="needs_phone">Se necesita el móvil</string>
+    <string name="loading_list">Sincronizando la lista…</string>
+    <string name="local">Local</string>
+    <string name="on_phone">En el móvil</string>
+    <string name="back">Volver</string>
+    <string name="active">Lista activa</string>
+    <string name="progress">%1$s de %2$s comprados</string>
+    <string name="on_device">Guardado en el móvil · sin servidor</string>
+    <string name="server_unavailable">Servidor no disponible</string>
 </resources>

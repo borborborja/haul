@@ -3,85 +3,123 @@ package com.bor_devs.shoplist.wear.presentation
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.Chip
-import androidx.wear.compose.material.ChipDefaults
-import androidx.wear.compose.material.MaterialTheme
-import androidx.wear.compose.material.PositionIndicator
-import androidx.wear.compose.material.Scaffold
-import androidx.wear.compose.material.Text
-import androidx.wear.compose.material.TimeText
-import androidx.wear.compose.material.Vignette
-import androidx.wear.compose.material.VignettePosition
 import com.bor_devs.shoplist.wear.*
+import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-
-private val Mint = Color(0xFF40DDA9)
-private val Ink = Color(0xFF062C21)
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 
 class WearMainActivity : ComponentActivity() {
     private val dataClient by lazy { Wearable.getDataClient(this) }
     private val messageClient by lazy { Wearable.getMessageClient(this) }
     private val nodeClient by lazy { Wearable.getNodeClient(this) }
-    private var request = 0
+    private val capabilities by lazy { Wearable.getCapabilityClient(this) }
+    private var request: Job? = null
+    private var heartbeat: Job? = null
+
+    private val phoneListener = CapabilityClient.OnCapabilityChangedListener { info ->
+        val snapshot = WearRepo.state.value.snapshot
+        when {
+            info.nodes.isNotEmpty() -> refresh()
+            snapshot?.directory != null -> {
+                request?.cancel()
+                WearRepo.connection(Link.OFFLINE)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             val state by WearRepo.state.collectAsStateWithLifecycle()
-            WearApp(state, ::check, ::refresh)
+            WearApp(state, { check(state, it) }, { select(state, it) }, ::refresh)
         }
     }
 
     override fun onResume() {
         super.onResume()
+        capabilities.addListener(phoneListener, WearPaths.PHONE)
         refresh()
+        heartbeat = lifecycleScope.launch {
+            while (true) {
+                delay(45_000)
+                val state = WearRepo.state.value
+                if (state.link != Link.READY) refresh()
+                else if (state.snapshot?.directory != null) {
+                    send(WearPaths.VISIBLE, ByteArray(0), state.snapshot.source) {
+                        if (WearRepo.state.value.snapshot?.source == state.snapshot.source) WearRepo.connection(Link.OFFLINE)
+                    }
+                }
+            }
+        }
+    }
+
+    override fun onPause() {
+        heartbeat?.cancel()
+        capabilities.removeListener(phoneListener, WearPaths.PHONE)
+        super.onPause()
     }
 
     private fun refresh() {
-        val attempt = ++request
+        val state = WearRepo.state.value
+        if (state.selecting != null || state.sending.isNotEmpty()) return
+        request?.cancel()
         WearRepo.connection(Link.CHECKING)
-        dataClient.dataItems.addOnSuccessListener { buffer ->
+        lifecycleScope.launch(Dispatchers.IO) {
             try {
-                buffer.forEach { readSnapshot(it, live = false) }
-            } finally {
-                buffer.release()
+                val buffer = dataClient.dataItems.await()
+                try {
+                    buffer.forEach { readSnapshot(dataClient, it, live = false) }
+                } finally {
+                    buffer.release()
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // A live request can succeed even when no cached item exists.
             }
         }
-        send(WearPaths.REQUEST, ByteArray(0), null) {
-            if (request == attempt && WearRepo.state.value.link == Link.CHECKING) WearRepo.connection(Link.OFFLINE)
-        }
-        lifecycleScope.launch {
-            delay(6_000)
-            if (request == attempt && WearRepo.state.value.link == Link.CHECKING) WearRepo.connection(Link.OFFLINE)
+        request = lifecycleScope.launch {
+            try {
+                withTimeoutOrNull(9_000) {
+                    val phone = findPhone() ?: return@withTimeoutOrNull
+                    messageClient.sendMessage(phone.id, WearPaths.REQUEST, ByteArray(0)).await()
+                    delay(8_000)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // The watch can keep browsing the phone's last saved lists.
+            }
+            if (WearRepo.state.value.link == Link.CHECKING) WearRepo.connection(Link.OFFLINE)
         }
     }
 
-    private fun check(item: WItem) {
-        val state = WearRepo.state.value
+    private suspend fun findPhone(): Node? {
+        val current = WearRepo.state.value.snapshot?.source
+        val phones = try {
+            capabilities.getCapability(WearPaths.PHONE, CapabilityClient.FILTER_REACHABLE).await().nodes
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            emptySet()
+        }
+        // Older phones don't advertise a capability. Only the harmless
+        // initial request can use this fallback. Writes require a source id.
+        val nodes = phones.ifEmpty { nodeClient.connectedNodes.await().toSet() }
+        return nodes.find { it.id == current } ?: nodes.find { it.isNearby } ?: nodes.firstOrNull()
+    }
+
+    private fun check(state: WatchState, item: WItem) {
         val snap = state.snapshot ?: return
         val attempt = WearRepo.sending(state, item) ?: return
         val modern = snap.listId.isNotBlank()
@@ -89,95 +127,25 @@ class WearMainActivity : ComponentActivity() {
         val payload = if (modern) WatchCheck(snap.listId, item.id, attempt.checked).encode() else item.id.toByteArray()
         send(path, payload, snap.source) { WearRepo.fail(item.id, attempt) }
         lifecycleScope.launch {
-            delay(8_000)
+            delay(10_000)
             WearRepo.fail(item.id, attempt)
         }
     }
 
-    private fun send(path: String, payload: ByteArray, source: String?, failed: () -> Unit) {
-        nodeClient.connectedNodes.addOnSuccessListener(this) { nodes ->
-            val targets = nodes.filter { source == null || it.id == source }
-            if (targets.isEmpty()) failed()
-            for (node in targets) {
-                messageClient.sendMessage(node.id, path, payload).addOnFailureListener(this) { failed() }
-            }
-        }.addOnFailureListener(this) { failed() }
-    }
-}
-
-@Composable
-internal fun WearApp(state: WatchState, onCheck: (WItem) -> Unit, refresh: () -> Unit) {
-    val snap = state.snapshot
-    val listState = rememberScalingLazyListState()
-    val rows = snap?.items.orEmpty()
-    val (bought, pending) = rows.partition { it.checked }
-    val ready = state.link == Link.READY
-
-    MaterialTheme {
-        Scaffold(
-            timeText = { TimeText() },
-            vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) },
-            positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
-        ) {
-            ScalingLazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                item {
-                    Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(snap?.listName ?: "Haul", style = MaterialTheme.typography.title3,
-                            color = Mint, maxLines = 1, textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
-                        if (rows.isNotEmpty()) Text("${bought.size}/${rows.size}", style = MaterialTheme.typography.caption1)
-                    }
-                }
-                if (!ready) {
-                    item {
-                        Text(stringResource(when {
-                            state.link == Link.CHECKING -> R.string.connecting
-                            state.link == Link.FAILED -> R.string.not_confirmed
-                            snap == null -> R.string.open_phone
-                            else -> R.string.offline
-                        }), style = MaterialTheme.typography.body2, textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 4.dp, horizontal = 6.dp))
-                    }
-                    if (state.link != Link.CHECKING) item { RefreshChip(R.string.retry, refresh) }
-                } else if (snap?.canCheck == false) {
-                    item { Text(stringResource(R.string.read_only), style = MaterialTheme.typography.caption1) }
-                }
-                if (snap != null && pending.isEmpty()) {
-                    item { Text(stringResource(if (rows.isEmpty()) R.string.empty else R.string.done),
-                        style = MaterialTheme.typography.body2, textAlign = TextAlign.Center) }
-                }
-                items(pending, key = { it.id }) { row -> ProductChip(row, state, onCheck) }
-                if (bought.isNotEmpty()) {
-                    item { Text(stringResource(R.string.bought), color = Mint, style = MaterialTheme.typography.caption1) }
-                    items(bought, key = { it.id }) { row -> ProductChip(row, state, onCheck) }
-                }
-                if (ready) item { RefreshChip(R.string.refresh, refresh) }
-            }
+    private fun select(state: WatchState, id: String) {
+        val attempt = WearRepo.selecting(state, id) ?: return
+        send(WearPaths.SELECT, attempt.command.encode(), state.snapshot?.source) { WearRepo.fail(attempt) }
+        lifecycleScope.launch {
+            delay(10_000)
+            WearRepo.fail(attempt)
         }
     }
-}
 
-@Composable
-private fun RefreshChip(label: Int, refresh: () -> Unit) {
-    Chip(onClick = refresh, label = {
-        Text(stringResource(label), modifier = Modifier.fillMaxWidth(), textAlign = TextAlign.Center, maxLines = 2)
-    }, colors = ChipDefaults.chipColors(backgroundColor = Mint, contentColor = Ink),
-        modifier = Modifier.fillMaxWidth(.9f))
-}
-
-@Composable
-private fun ProductChip(row: WItem, state: WatchState, onCheck: (WItem) -> Unit) {
-    val caption = if (row.id in state.sending) stringResource(R.string.pending)
-        else listOf(row.quantity, row.note).filter(String::isNotBlank).joinToString(" · ")
-    val action = stringResource(if (row.checked) R.string.uncheck else R.string.check)
-    Chip(
-        onClick = { onCheck(row) },
-        enabled = state.canSend(row),
-        label = { Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
-        secondaryLabel = if (caption.isEmpty()) null else {
-            { Text(caption, maxLines = 2, overflow = TextOverflow.Ellipsis) }
-        },
-        icon = { Text(if (row.checked) "✓" else "○", color = Mint, style = MaterialTheme.typography.title3) },
-        colors = ChipDefaults.secondaryChipColors(),
-        modifier = Modifier.fillMaxWidth().semantics { role = Role.Button; stateDescription = action },
-    )
+    private fun send(path: String, payload: ByteArray, source: String?, failed: () -> Unit) {
+        if (source.isNullOrBlank()) {
+            failed()
+            return
+        }
+        messageClient.sendMessage(source, path, payload).addOnFailureListener { failed() }
+    }
 }

@@ -1,0 +1,29 @@
+<resources>
+    <string name="open_phone">जुड़े हुए फ़ोन पर Haul इंस्टॉल करके एक बार खोलें।</string>
+    <string name="connecting">फ़ोन से जुड़ रहा है…</string>
+    <string name="offline">फ़ोन ऑफ़लाइन है</string>
+    <string name="not_confirmed">फ़ोन से पुष्टि नहीं मिली</string>
+    <string name="retry">फिर कोशिश करें</string>
+    <string name="refresh">रीफ़्रेश करें</string>
+    <string name="empty">सूची खाली है</string>
+    <string name="done">सब खरीद लिया</string>
+    <string name="bought">खरीदे गए</string>
+    <string name="pending">भेज रहे हैं…</string>
+    <string name="read_only">सिर्फ़ पढ़ने के लिए</string>
+    <string name="uncheck">सूची में वापस डालें</string>
+    <string name="check">खरीदा हुआ दिखाएँ</string>
+    <string name="my_lists">मेरी सूचियाँ</string>
+    <string name="pick">सूची बदलें</string>
+    <string name="opening">खुल रहा है…</string>
+    <string name="shared_selection">फ़ोन पर भी खुलेगी</string>
+    <string name="cached">सहेजी गई कॉपी</string>
+    <string name="needs_phone">फ़ोन चाहिए</string>
+    <string name="loading_list">सूची सिंक हो रही है…</string>
+    <string name="local">स्थानीय</string>
+    <string name="on_phone">फ़ोन पर</string>
+    <string name="back">वापस</string>
+    <string name="active">मौजूदा सूची</string>
+    <string name="progress">%2$s में से %1$s खरीदे</string>
+    <string name="on_device">फ़ोन पर सहेजा · सर्वर ऑफ़लाइन है</string>
+    <string name="server_unavailable">सर्वर उपलब्ध नहीं है</string>
+</resources>

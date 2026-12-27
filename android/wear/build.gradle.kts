@@ -8,7 +8,7 @@ plugins {
 }
 
 // Keep in sync with :app (same semantic version).
-val appVersionName = "1.14.1"
+val appVersionName = "1.15.0"
 val appVersionCode = appVersionName.split(".").let { (maj, min, patch) ->
     maj.toInt() * 10000 + min.toInt() * 100 + patch.toInt()
 }
@@ -30,7 +30,11 @@ android {
         targetSdk = 35
         versionCode = appVersionCode
         versionName = appVersionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+
+    // The phone's selected language can differ from the watch system locale.
+    bundle { language { enableSplit = false } }
 
     signingConfigs {
         if (keystorePropsFile.exists()) {
@@ -51,7 +55,9 @@ android {
             if (keystorePropsFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             if (keystorePropsFile.exists()) signingConfig = signingConfigs.getByName("release")
         }
     }
@@ -80,6 +86,11 @@ dependencies {
     implementation(libs.androidx.wear.compose.foundation)
 
     implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.ui.test.junit4)
+    debugImplementation(libs.androidx.ui.test.manifest)
 }
