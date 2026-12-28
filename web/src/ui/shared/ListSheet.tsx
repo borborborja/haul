@@ -31,6 +31,7 @@ export default function ListSheet({ onClose, createInitially }: { onClose: () =>
                 <input data-autofocus className="haul-input" value={name} onChange={e => setName(e.target.value)} required maxLength={120} />
             </label>
             <div className="haul-product-chips">{icons.map(icon => <button key={icon} type="button" className="haul-chip" aria-pressed={emoji === icon} onClick={() => setEmoji(icon)}>{icon}</button>)}</div>
+            {mode === 'create' && <p className="haul-help">{a.newListHint}</p>}
             <div className="haul-form-actions">
                 <button type="button" className="haul-btn" onClick={onClose}>{t.cancel}</button>
                 <button type="submit" className="haul-btn haul-btn-primary" disabled={!name.trim()}>{mode === 'create' ? t.createList : t.save}</button>
@@ -44,7 +45,7 @@ export default function ListSheet({ onClose, createInitially }: { onClose: () =>
                 {l.active && <Check size={18} />}
             </button>)}
             <button className="haul-btn haul-btn-quiet" onClick={() => { setName(active?.name || ''); setEmoji(active?.emoji || icons[0]); setMode('rename'); }}><Pencil size={17} />{a.rename}</button>
-            <button className="haul-btn" onClick={() => { onClose(); sync(); }}><Users size={17} />{a.joinList}</button>
+            <button className="haul-btn" onClick={() => { onClose(); sync('join'); }}><Users size={17} />{a.joinList}</button>
             <button className="haul-btn haul-btn-primary" onClick={() => setMode('create')}><Plus size={17} />{t.createList}</button>
         </div>}
     </AccessibleDialog>;

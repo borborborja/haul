@@ -49,8 +49,12 @@ fun ProductFlowHost(vm: MainViewModel, content: @Composable (ProductActions) -> 
     val guest by vm.isGuest.collectAsState()
     val shareMode by vm.shareMode.collectAsState()
     val quantitySupported by vm.quantitySupported.collectAsState()
-    val syncError by vm.catalogSyncError.collectAsState()
+    val catalogError by vm.catalogSyncError.collectAsState()
+    val sync by vm.sync.collectAsState()
     val settings by vm.settings.collectAsState()
+    val syncError = catalogError?.takeIf {
+        listSharing(settings.activeList, settings.serverUrl, sync, guest).showPending
+    }
     val currentScope = "${settings.serverUrl}|${settings.auth.userId.orEmpty()}|$listId"
     val canAdd = !guest || shareMode == "plan"
     val canManage = !guest

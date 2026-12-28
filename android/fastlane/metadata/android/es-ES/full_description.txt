@@ -1,21 +1,15 @@
-Una lista de la compra rápida y offline-first, nativa en Kotlin y Jetpack Compose. Planifica en casa, compra en la tienda y comparte la lista en tiempo real con quien quieras, usando tu propio servidor PocketBase autoalojado, o un modo totalmente local sin servidor.
+Prepara la compra en casa y marca los productos en la tienda, incluso sin conexión.
 
-<b>Funciones</b>
-
-* Modos Planificar y Comprar — prepara la lista y luego compra con una barra de progreso en vivo.
-* Múltiples vistas (lista, compacta, cuadrícula), agrupando por categoría o por orden alfabético.
-* Autocompletado de catálogo con detección automática de categoría, ítems y categorías personalizadas, selector de emojis.
-* Sincronización en tiempo real entre dispositivos sobre PocketBase SSE, con caché local en Room y cola de reintentos — los cambios offline se reconcilian al reconectar.
-* Compartir — crea o únete a listas con un código, rotación de códigos, deep links y compartir mediante share-sheet.
-* Cuentas — sesiones de invitado anónimas, reclamación a cuenta real, recuperar listas, alias opcionales, indicador de "viendo ahora".
-* Widgets de pantalla — lista completa con checkboxes y un widget compacto de progreso.
-* Temas claro, oscuro, AMOLED y según el sistema; color dinámico Material 3 en Android 12+.
-* Interfaz multi-idioma (español, catalán, inglés).
+* Añade cantidades, notas y categorías personalizadas, o pega varios productos a la vez.
+* Elige la vista de lista, compacta o de cuadrícula. Ordena los productos por categoría o alfabéticamente.
+* Las listas nuevas empiezan en local. En Compartir puedes revisar la cuenta, el servidor y los datos antes de activar la sincronización.
+* La lista sincronizada es privada hasta que la compartas. Invita a otras personas en Haul, envía un código o crea un enlace público con los permisos que elijas.
+* En Wear OS, Cambiar de lista abre la que elijas en ambos dispositivos. Configura la vista compacta, las notas, el orden y la posición de los productos comprados en el reloj.
 
 <b>Privacidad</b>
 
-La aplicación solo se comunica con el servidor PocketBase que tú configures. No hay analítica, ni tracking, ni SDKs de terceros. Puedes usarla en modo local sin red.
+Puedes usar Haul sin servidor. Si activas la sincronización, los datos se guardan en el servidor de Haul que elijas. El reloj se comunica con el móvil a través de los servicios de Google Play.
 
 <b>Código fuente</b>
 
-https://github.com/bor_devs/shoppinglist-android
+https://github.com/borborborja/haul

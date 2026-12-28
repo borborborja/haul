@@ -27,4 +27,16 @@
     <string name="progress">%1$s of %2$s bought</string>
     <string name="on_device">Saved on phone · server offline</string>
     <string name="server_unavailable">Server unavailable</string>
+    <string name="display">List display</string>
+    <string name="watch_only">Only on this watch</string>
+    <string name="compact">Compact view</string>
+    <string name="notes">Show notes</string>
+    <string name="alphabetical">Sort A–Z</string>
+    <string name="like_phone">Match phone</string>
+    <string name="at_end">At the end</string>
+    <string name="in_place">In place</string>
+    <string name="hide_bought">Hide bought</string>
+    <string name="show_bought">Show bought</string>
+    <string name="reset_display">Reset view</string>
+    <string name="add_on_phone">Add more lists on your phone</string>
 </resources>

@@ -27,10 +27,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.ScalingLazyListState
+import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material.*
 import com.bor_devs.shoplist.wear.Link
+import com.bor_devs.shoplist.wear.BoughtView
+import com.bor_devs.shoplist.wear.WatchDisplay
 import com.bor_devs.shoplist.wear.R
 import com.bor_devs.shoplist.wear.WItem
 import com.bor_devs.shoplist.wear.WatchList
@@ -49,6 +53,8 @@ internal fun WearApp(
     onCheck: (WItem) -> Unit,
     onSelect: (String) -> Unit,
     refresh: () -> Unit,
+    display: WatchDisplay = WatchDisplay(),
+    onDisplay: (WatchDisplay) -> Unit = {},
 ) {
     val snap = state.snapshot
     val current = LocalContext.current
@@ -66,16 +72,27 @@ internal fun WearApp(
         LocalConfiguration provides localized.resources.configuration,
         LocalLayoutDirection provides direction,
     ) {
-        MaterialTheme {
+        MaterialTheme(colors = MaterialTheme.colors.copy(primary = Mint, onPrimary = Ink, surface = Surface)) {
             var choosing by rememberSaveable(snap?.source) { mutableStateOf(false) }
+            var configuring by rememberSaveable { mutableStateOf(false) }
             // Offline browsing is read-only and never queues a delayed switch.
             var preview by rememberSaveable(snap?.source, snap?.listId, state.link == Link.READY) { mutableStateOf<String?>(null) }
             val cached = snap?.lists?.find { it.id == preview && it.cached != null }
-            val pickable = snap != null && snap.lists.size > 1
-            BackHandler(choosing || cached != null) {
-                if (choosing) choosing = false else preview = null
+            val pickable = snap != null && snap.lists.isNotEmpty()
+            // Return to the same products after changing the view or cancelling the picker.
+            val products = key(snap?.source, cached?.id ?: snap?.listId) {
+                rememberScalingLazyListState(initialCenterItemIndex = 0)
             }
-            if (choosing && pickable) {
+            BackHandler(configuring || choosing || cached != null) {
+                when {
+                    configuring -> configuring = false
+                    choosing -> choosing = false
+                    else -> preview = null
+                }
+            }
+            if (configuring) {
+                DisplaySettings(display, onDisplay) { configuring = false }
+            } else if (choosing && pickable) {
                 ListPicker(snap, state, cached?.id ?: snap.listId, { choosing = false }) { id ->
                     choosing = false
                     when {
@@ -86,7 +103,8 @@ internal fun WearApp(
                 }
             } else {
                 key(snap?.source, cached?.id ?: snap?.listId) {
-                    ShoppingList(state, cached, if (pickable) ({ choosing = true }) else null, onCheck, refresh)
+                    ShoppingList(state, cached, products, if (pickable) ({ choosing = true }) else null, onCheck, refresh,
+                        display, openDisplay = { configuring = true })
                 }
             }
         }
@@ -94,11 +112,14 @@ internal fun WearApp(
 }
 
 @Composable
-private fun WatchColumn(content: androidx.wear.compose.foundation.lazy.ScalingLazyListScope.() -> Unit) {
+private fun WatchColumn(
+    listState: ScalingLazyListState = rememberScalingLazyListState(initialCenterItemIndex = 0),
+    compact: Boolean = false,
+    content: ScalingLazyListScope.() -> Unit,
+) {
     // Keep room for the clock even when the first product grows a second
     // line, or a status row appears and disappears during reconnection.
-    val listState = rememberScalingLazyListState(initialCenterItemIndex = 0)
-    val showClock by remember { derivedStateOf { !listState.canScrollBackward } }
+    val showClock by remember(listState) { derivedStateOf { !listState.canScrollBackward } }
     val bottom = (LocalConfiguration.current.screenHeightDp / 2 - 24).coerceAtLeast(16).dp
     Scaffold(
         timeText = { if (showClock) TimeText() },
@@ -109,6 +130,7 @@ private fun WatchColumn(content: androidx.wear.compose.foundation.lazy.ScalingLa
             state = listState,
             modifier = Modifier.fillMaxSize(),
             autoCentering = null,
+            verticalArrangement = Arrangement.spacedBy(if (compact) 1.dp else 4.dp),
             contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 24.dp, bottom = bottom),
             content = content,
         )
@@ -126,10 +148,14 @@ private fun ListPicker(
     val online = state.link == Link.READY
     WatchColumn {
         item {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(Modifier.fillMaxWidth(.87f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(stringResource(R.string.my_lists), color = Mint, textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.title3)
-                Text(stringResource(if (online) R.string.shared_selection else R.string.offline),
+                Text(stringResource(when {
+                    !online -> R.string.offline
+                    snap.lists.size == 1 -> R.string.add_on_phone
+                    else -> R.string.shared_selection
+                }),
                     textAlign = TextAlign.Center, style = MaterialTheme.typography.caption2, color = Secondary)
             }
         }
@@ -167,42 +193,71 @@ private fun ListPicker(
 private fun ShoppingList(
     state: WatchState,
     preview: WatchList?,
+    products: ScalingLazyListState,
     openLists: (() -> Unit)?,
     onCheck: (WItem) -> Unit,
     refresh: () -> Unit,
+    display: WatchDisplay,
+    openDisplay: () -> Unit,
 ) {
     val snap = state.snapshot
     val rows = preview?.cached ?: snap?.items.orEmpty()
-    val (bought, pending) = rows.partition { it.checked }
-    val inline = snap?.directory?.inlineBought == true
+    val visible = remember(rows, snap?.directory?.inlineBought, snap?.directory?.language, display) {
+        display.rows(rows, snap?.directory)
+    }
+    var revealBought by rememberSaveable(display.bought) { mutableStateOf(false) }
     val ready = state.link == Link.READY && preview == null
     val opening = state.selecting != null
     val name = preview?.name ?: snap?.listName ?: "Haul"
     val loading = snap?.waiting == true && preview == null
-    WatchColumn {
+    WatchColumn(products, compact = display.compact) {
         item {
             val label = stringResource(R.string.pick)
-            val progress = stringResource(R.string.progress, bought.size, rows.size)
-            val interactive = if (openLists == null) Modifier else Modifier
-                .clip(CircleShape).background(Ink)
-                .clickable(!opening && state.sending.isEmpty(), label, Role.Button, openLists)
-                .heightIn(min = 48.dp)
+            val progress = stringResource(R.string.progress, visible.boughtCount, rows.size)
+            val screen = LocalConfiguration.current
             Column(
-                modifier = Modifier.fillMaxWidth(.94f).then(interactive).padding(horizontal = 8.dp, vertical = 3.dp)
-                    .semantics(mergeDescendants = true) { if (!loading && rows.isNotEmpty()) stateDescription = progress },
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
-                    Text(name, style = MaterialTheme.typography.title3, color = Mint, maxLines = 1,
-                        textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false))
-                    if (openLists != null) Chevron()
+                // Inset the two touch targets below the clock on circular displays.
+                Row(
+                    Modifier.fillMaxWidth(if (screen.isScreenRound) .92f else 1f).padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    val interactive = if (openLists == null) Modifier else Modifier
+                        .clip(CircleShape).background(Ink)
+                        .clickable(!opening && state.sending.isEmpty(), label, Role.Button, openLists)
+                    Column(
+                        modifier = Modifier.weight(1f).then(interactive)
+                            .heightIn(min = 48.dp).padding(horizontal = 5.dp, vertical = 4.dp)
+                            .semantics(mergeDescendants = true) {
+                                if (!loading && rows.isNotEmpty()) stateDescription = progress
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Text(name, style = MaterialTheme.typography.title3, color = Mint, maxLines = 1,
+                            textAlign = TextAlign.Center, overflow = TextOverflow.Ellipsis)
+                        if (opening) Text(stringResource(R.string.opening), style = MaterialTheme.typography.caption2)
+                        else if (openLists != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(label, style = MaterialTheme.typography.caption2, color = Secondary,
+                                textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false))
+                            if (screen.screenWidthDp >= 200 && screen.fontScale <= 1f) Chevron()
+                        }
+                    }
+                    DisplayButton(openDisplay)
                 }
-                if (opening) Text(stringResource(R.string.opening), style = MaterialTheme.typography.caption2)
-                else if (!loading && rows.isNotEmpty()) {
-                    Text("${bought.size} / ${rows.size}", style = MaterialTheme.typography.caption1, color = Secondary)
-                } else if (openLists != null) Text(label, style = MaterialTheme.typography.caption2, color = Secondary)
+                if (!loading && rows.isNotEmpty()) {
+                    Row(Modifier.padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val progressFraction = visible.boughtCount.toFloat() / rows.size
+                        Box(Modifier.width(64.dp).height(4.dp).clip(CircleShape).background(Surface)) {
+                            Box(Modifier.fillMaxHeight().fillMaxWidth(progressFraction).background(Mint))
+                        }
+                        Text("${visible.boughtCount} / ${rows.size}", style = MaterialTheme.typography.caption1, color = Secondary)
+                    }
+                }
             }
         }
         if (!ready) {
@@ -222,22 +277,92 @@ private fun ShoppingList(
         } else if (snap?.canCheck == false) {
             item { Status(R.string.read_only) }
         }
-        if (snap != null && !loading && pending.isEmpty()) {
+        if (snap != null && !loading && visible.boughtCount == rows.size) {
             item { Status(if (rows.isEmpty()) R.string.empty else R.string.done) }
         }
-        items(if (inline) rows else pending, key = { it.id }) { row ->
-            ProductChip(row, state, ready, onCheck)
+        items(visible.main, key = { it.id }) { row ->
+            ProductChip(row, state, ready, onCheck, display)
         }
-        if (!inline && bought.isNotEmpty()) {
-            item { Text(stringResource(R.string.bought), color = Mint, style = MaterialTheme.typography.caption1) }
-            items(bought.sortedBy { it.name.lowercase() }, key = { it.id }) { row -> ProductChip(row, state, ready, onCheck) }
+        if (visible.completed.isNotEmpty()) {
+            if (visible.hideCompleted) item {
+                Action(if (revealBought) R.string.hide_bought else R.string.show_bought) { revealBought = !revealBought }
+            } else item {
+                Text(stringResource(R.string.bought), color = Mint, style = MaterialTheme.typography.caption1)
+            }
+            if (!visible.hideCompleted || revealBought) {
+                items(visible.completed, key = { it.id }) { row -> ProductChip(row, state, ready, onCheck, display) }
+            }
         }
         if (ready && !opening && state.sending.isEmpty()) {
             if (openLists != null && rows.size > 3) item { Action(R.string.pick, openLists) }
             item { Action(R.string.refresh, refresh) }
         }
         else if (!ready && rows.isNotEmpty() && state.link != Link.CHECKING) item { Action(R.string.retry, refresh) }
+        item { Action(R.string.display, openDisplay) }
     }
+}
+
+@Composable
+private fun DisplayButton(open: () -> Unit) {
+    val label = stringResource(R.string.display)
+    Button(onClick = open, colors = ButtonDefaults.secondaryButtonColors(),
+        modifier = Modifier.size(48.dp).semantics { contentDescription = label }) {
+        Canvas(Modifier.size(21.dp)) {
+            for (i in 0..2) {
+                val y = size.height * (.18f + i * .32f)
+                drawLine(Mint, Offset(0f, y), Offset(size.width, y), 1.6.dp.toPx(), StrokeCap.Round)
+                val knob = Offset(size.width * if (i == 1) .7f else .3f, y)
+                drawCircle(Mint, 2.8.dp.toPx(), knob)
+                drawCircle(Surface, 1.2.dp.toPx(), knob)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DisplaySettings(display: WatchDisplay, change: (WatchDisplay) -> Unit, back: () -> Unit) {
+    WatchColumn {
+        item {
+            Column(Modifier.fillMaxWidth(.87f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(stringResource(R.string.display), color = Mint, textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.title3)
+                Text(stringResource(R.string.watch_only), color = Secondary, textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.caption2)
+            }
+        }
+        item { DisplayToggle(R.string.compact, display.compact) { change(display.copy(compact = it)) } }
+        item { DisplayToggle(R.string.notes, display.notes) { change(display.copy(notes = it)) } }
+        item { DisplayToggle(R.string.alphabetical, display.alphabetical) { change(display.copy(alphabetical = it)) } }
+        item { Text(stringResource(R.string.bought), color = Mint, style = MaterialTheme.typography.title3) }
+        items(BoughtView.entries, key = { it.name }) { value ->
+            val label = when (value) {
+                BoughtView.PHONE -> R.string.like_phone
+                BoughtView.END -> R.string.at_end
+                BoughtView.INLINE -> R.string.in_place
+                BoughtView.HIDDEN -> R.string.hide_bought
+            }
+            val checked = display.bought == value
+            ToggleChip(
+                checked = checked,
+                onCheckedChange = { change(display.copy(bought = value)) },
+                label = { Text(stringResource(label), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                toggleControl = { RadioButton(selected = checked) },
+                modifier = Modifier.fillMaxWidth().semantics { role = Role.RadioButton; selected = checked },
+            )
+        }
+        item { Action(R.string.reset_display) { change(WatchDisplay()) } }
+        item { Action(R.string.back, back) }
+    }
+}
+
+@Composable
+private fun DisplayToggle(label: Int, checked: Boolean, change: (Boolean) -> Unit) {
+    ToggleChip(
+        checked = checked, onCheckedChange = change,
+        label = { Text(stringResource(label), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+        toggleControl = { Switch(checked = checked) },
+        modifier = Modifier.fillMaxWidth().semantics { role = Role.Switch },
+    )
 }
 
 @Composable
@@ -256,7 +381,7 @@ private fun Action(label: Int, action: () -> Unit) {
 
 @Composable
 private fun Chevron() {
-    Canvas(Modifier.padding(start = 5.dp).size(12.dp)) {
+    Canvas(Modifier.padding(start = 3.dp).size(10.dp)) {
         val mid = Offset(size.width / 2, size.height * .68f)
         for (x in listOf(.12f, .88f)) drawLine(Mint, Offset(size.width * x, size.height * .32f),
             mid, 2.dp.toPx(), StrokeCap.Round)
@@ -264,19 +389,20 @@ private fun Chevron() {
 }
 
 @Composable
-private fun ProductChip(row: WItem, state: WatchState, ready: Boolean, onCheck: (WItem) -> Unit) {
+private fun ProductChip(row: WItem, state: WatchState, ready: Boolean, onCheck: (WItem) -> Unit, display: WatchDisplay) {
     val caption = if (row.id in state.sending && ready) stringResource(R.string.pending)
-        else listOf(row.quantity, row.note).filter(String::isNotBlank).joinToString(" · ")
+        else display.caption(row)
     val action = stringResource(if (row.checked) R.string.uncheck else R.string.check)
     Chip(
         onClick = { onCheck(row) },
         enabled = ready && state.canSend(row),
         label = {
-            Text(row.name, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            Text(row.name, maxLines = if (display.compact) 1 else 2, overflow = TextOverflow.Ellipsis,
+                style = if (display.compact) MaterialTheme.typography.caption1 else MaterialTheme.typography.button,
                 textDecoration = if (row.checked) TextDecoration.LineThrough else null)
         },
         secondaryLabel = if (caption.isEmpty()) null else {
-            { Text(caption, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            { Text(caption, maxLines = if (display.compact) 1 else 2, overflow = TextOverflow.Ellipsis) }
         },
         icon = {
             Canvas(Modifier.size(20.dp)) {
@@ -291,7 +417,9 @@ private fun ProductChip(row: WItem, state: WatchState, ready: Boolean, onCheck: 
         },
         colors = ChipDefaults.chipColors(backgroundColor = Surface, contentColor = Color.White,
             secondaryContentColor = Secondary, disabledContentColor = Secondary, disabledSecondaryContentColor = Secondary),
-        modifier = Modifier.fillMaxWidth().semantics {
+        contentPadding = if (display.compact) PaddingValues(horizontal = 10.dp, vertical = 2.dp) else ChipDefaults.ContentPadding,
+        modifier = Modifier.fillMaxWidth().then(if (display.compact && LocalConfiguration.current.fontScale <= 1.15f)
+            Modifier.height(48.dp) else Modifier).semantics {
             role = Role.Checkbox
             toggleableState = androidx.compose.ui.state.ToggleableState(row.checked)
             if (ready && state.canSend(row)) onClick(label = action, action = null)

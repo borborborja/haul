@@ -1,46 +1,42 @@
-# Future: multiple lists
+# Saved lists and sharing
 
-Status: **not implemented** — design note for a future iteration.
+The list title opens the switcher. Keeping it separate from Plan and Shop leaves
+room for long names and for the sharing control. The watch has a labelled
+**Change list** button. See the [user guide](../README.md) for both devices.
 
-## Motivation
+## Where each list lives
 
-Today the app shows a single list. The top bar renders the list name inline with
-the connection dot and the Plan/Shop toggle (`EnhancedTopBar` in
-[`MainScreen.kt`](../app/src/main/java/com/borja/shoplist/ui/list/MainScreen.kt)).
+[SavedList](../app/src/main/java/com/bor_devs/shoplist/domain/MultiList.kt) has
+a stable device ID. DataStore holds the directory, active ID and snapshots of
+inactive lists. Room holds the active purchases, custom catalog and hidden
+products. When the active list changes, ShopRepository stops the old connection
+and swaps the snapshots under the list lock. The old single-list sync fields
+mirror the active saved list for compatibility.
 
-The web app places the **title lower** (its own row, below the header controls)
-instead of inline. That layout leaves room to turn the title into a **list
-switcher** (a tappable title / dropdown / horizontal pager of lists) without
-crowding the action buttons. Adopting the same layout on Android is the enabling
-step for supporting more than one list.
+| State | What the user can do |
+| --- | --- |
+| Local | Edit on the device. Configure a server if needed, then confirm **Turn on sync** for this list and account. |
+| Creating | Continue shopping. A second tap cannot create a second list. A failed request leaves the local contents available. |
+| Linked | Queue edits offline. Only linked lists show outstanding writes. The count includes catalog changes, deletions and list metadata. |
+| Ready | After a successful read and upload, members can manage invitations. Only the owner can manage the public link. |
+| Access lost | Check the account, retry, or keep an independent local copy. |
+| Public guest | Use the permissions granted by the public link. A public token is separate from the invitation code. |
 
-The current inline layout is fine as-is; this is only a prerequisite to document,
-not a change to make now.
+Signing in recovers memberships without uploading local lists. Only the
+confirmation creates a server list. A legacy code without an ID reconnects
+to its original list. Joining an invitation opens a separate entry or an
+existing membership and preserves the previous list.
 
-## Suggested approach when we implement it
+Disconnecting keeps purchases, quantities, notes, history and catalog choices.
+A [local copy](../app/src/main/java/com/bor_devs/shoplist/data/sync/LocalListCopy.kt)
+gets fresh identities and references so that activating it later creates an
+independent list. Disconnecting leaves the original server list and links intact.
 
-1. **Layout** — Move the list title out of `TopAppBar`'s `title` slot into a
-   dedicated row beneath the app bar (mirroring the web). Keep the Plan/Shop
-   toggle and connection dot in the bar. The title row becomes the switcher
-   entry point (tap to open a list picker / swipe between lists).
+## Wear OS
 
-2. **Data model** — Items currently live in a single `shoplist.db` with no list
-   foreign key (`ItemEntity`). Introduce a `lists` table and add a `listId`
-   column to items (Room migration, bump `AppDatabase.version`). Each "list" maps
-   to one sync record / sync code on the PocketBase side, so the existing
-   `syncCode` / `syncRecordId` settings would move from global prefs to per-list.
-
-3. **Selection state** — Persist the active `listId` in `SettingsDataStore`. The
-   repository's flows (`items`, `listName`, `sync`) would filter by / key off the
-   active list.
-
-4. **Sync** — `syncHistory` already stores multiple `{code, title}` entries; it is
-   the natural backing store for the list switcher. Joining a code would add a
-   list rather than replace the current one.
-
-5. **Widgets** — `WidgetDatabase` / `getListName` read the active list today.
-   They would need a per-widget `listId` config (Glance state) so different
-   home-screen widgets can pin different lists.
-
-No code depends on this document; it exists so the rationale for the web's
-lower-title layout is not lost.
+The phone sends the active list and saved previews through the Data Layer.
+A switch includes the previous and requested device IDs. The phone verifies
+the previous ID under the list lock before switching. Without the phone,
+saved previews are read-only. Display preferences live on the watch, so
+changing row density, notes, order or bought-item placement never edits the
+phone's data or preferences.

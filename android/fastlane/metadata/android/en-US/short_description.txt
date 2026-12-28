@@ -1,1 +1,1 @@
-Collaborative shopping list with offline-first sync to a self-hosted server.
+Plan your shopping offline or share lists through your own server.

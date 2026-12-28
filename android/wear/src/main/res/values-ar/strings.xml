@@ -26,4 +26,16 @@
     <string name="progress">تم شراء %1$s من %2$s</string>
     <string name="on_device">محفوظ على الهاتف · الخادم غير متصل</string>
     <string name="server_unavailable">الخادم غير متاح</string>
+    <string name="display">خيارات العرض</string>
+    <string name="watch_only">على هذه الساعة فقط</string>
+    <string name="compact">عرض مضغوط</string>
+    <string name="notes">إظهار الملاحظات</string>
+    <string name="alphabetical">ترتيب أبجدي</string>
+    <string name="like_phone">مثل الهاتف</string>
+    <string name="at_end">في النهاية</string>
+    <string name="in_place">في مكانها</string>
+    <string name="hide_bought">إخفاء المشتريات</string>
+    <string name="show_bought">عرض المشتريات</string>
+    <string name="reset_display">إعادة ضبط العرض</string>
+    <string name="add_on_phone">أضف المزيد من القوائم على الهاتف</string>
 </resources>

@@ -26,4 +26,16 @@
     <string name="progress">%1$s sur %2$s achetés</string>
     <string name="on_device">Enregistré sur le téléphone · serveur hors ligne</string>
     <string name="server_unavailable">Serveur indisponible</string>
+    <string name="display">Affichage</string>
+    <string name="watch_only">Sur la montre uniquement</string>
+    <string name="compact">Vue compacte</string>
+    <string name="notes">Afficher les notes</string>
+    <string name="alphabetical">Tri A–Z</string>
+    <string name="like_phone">Comme sur le téléphone</string>
+    <string name="at_end">À la fin</string>
+    <string name="in_place">Sur place</string>
+    <string name="hide_bought">Masquer les achats</string>
+    <string name="show_bought">Voir les achats</string>
+    <string name="reset_display">Réinitialiser la vue</string>
+    <string name="add_on_phone">Ajoutez des listes sur le téléphone</string>
 </resources>

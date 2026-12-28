@@ -9,6 +9,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import com.bor_devs.shoplist.ui.i18n.LocalAppLang
 import com.bor_devs.shoplist.ui.i18n.actions
+import com.bor_devs.shoplist.ui.i18n.sharingStrings
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -128,9 +129,9 @@ fun ListSwitcherSheet(
                                 maxLines = 1,
                             )
                             Text(
-                                "$done / $total · ${if (!l.isLocal) t.listSynced else t.listLocal}",
+                                "$done / $total · ${if (l.deviceOnly) t.listLocal else t.listSynced}",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (!l.isLocal) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (!l.deviceOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
                         if (isActive) {
@@ -156,6 +157,7 @@ fun ListSwitcherSheet(
             Spacer(Modifier.height(6.dp))
 
             if (creating) {
+                Text(sharingStrings().newListHint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
                     items(SHEET_EMOJIS) { e ->
                         Box(

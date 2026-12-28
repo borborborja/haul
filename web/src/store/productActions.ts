@@ -1,4 +1,4 @@
-import { batchSize } from '../lib/batch';
+import { batchSize, reserveCreates } from '../lib/batch';
 import { localId } from '../lib/localId';
 import type { ShopState } from './shopStore';
 import type { ProductDraft, ProductSaveResult, LocalizedItem, ShopItem, Categories, PurchaseChange } from '../types';
@@ -78,6 +78,7 @@ function upsert(entries: CatalogEntry[], state: ShopState, collection: CatalogCo
 }
 
 export function catalogStatus(state: ShopState, scoped = entriesFor(state)) {
+    if (!state.sync.recordId) return { catalogSyncStatus: 'saved' as const, catalogSyncError: null };
     const pending = pendingCatalogEntries(scoped);
     const failed = pending.find(entry => entry.blocked);
     const quantityBlocked = Boolean(state.sync.recordId && state.quantitySupported === false && state.items.some(item => (item.id.startsWith('local_') || item.dirty) && item.quantity));
@@ -88,6 +89,36 @@ export function catalogStatus(state: ShopState, scoped = entriesFor(state)) {
 function projection(state: ShopState, entries = state.catalogEntries) {
     const scoped = entries.filter(entry => inScope(entry, state));
     return { ...projectCatalog(state.catalogCategories, scoped), ...catalogStatus(state, scoped) };
+}
+
+/** Rebuild the current catalog under local identities. Existing server rows,
+ * tombstones and acknowledgements belong to the previous list. */
+export function localListCopy(state: ShopState): Partial<ShopState> {
+    const local = { ...state, sync: { ...state.sync, recordId: null, code: null, connected: false, lastSync: null } };
+    const entries = entriesFor(state).filter(e => !e.deleted);
+    const sources = new Map<string, string>();
+    const fresh = entries.map(e => {
+        const row = newEntry(local, e.collection, e.data);
+        if (e.collection === 'list_items') {
+            sources.set(e.id, row.id);
+            if (e.remoteId) sources.set(e.remoteId, row.id);
+        }
+        return row;
+    });
+    for (const entry of fresh) {
+        if (entry.collection !== 'list_disabled_products') continue;
+        const source = entry.data.name.match(/^source:custom:(.+)$/)?.[1];
+        if (source && sources.has(source)) entry.data = { name: 'source:custom:' + sources.get(source) };
+    }
+    const items = state.items.filter(i => !state.deletedItemIds.includes(i.id)).map(i => ({
+        ...i, id: `local_${localId()}`, dirty: false, pendingPatch: undefined, serverUpdated: undefined, externalId: undefined,
+        catalogSourceId: i.catalogSourceKind === 'custom' ? sources.get(i.catalogSourceId || '') : i.catalogSourceId,
+    }));
+    const origin = catalogOrigin(state);
+    const catalogEntries = state.catalogEntries.filter(e => e.origin !== origin || e.listId !== state.activeListId).concat(fresh);
+    return { items, deletedItemIds: [], activeUsers: [], catalogEntries,
+        catalogInitializedScopes: [...new Set([...state.catalogInitializedScopes, scopeKey(local)])],
+        ...projection(local, catalogEntries) };
 }
 
 const activeFlushes = new Map<string, Promise<void>>();
@@ -408,6 +439,13 @@ export function createProductActions(set: Setter, get: Getter): ProductActions {
                         : [];
                     let attempted = [entry];
                     try {
+                        if (!entry.deleted && !entry.remoteId) {
+                            const planned = fresh.length > 1 ? fresh : [entry];
+                            await reserveCreates(client, entry.collection, planned.length);
+                            if (!isCurrent() || !navigator.onLine) return;
+                            const latest = new Map(entriesFor(get()).map(row => [row.id, row]));
+                            if (planned.some(row => latest.get(row.id)?.revision !== row.revision)) continue;
+                        }
                         if (fresh.length > 1) {
                             attempted = fresh;
                             if (await sendNewCatalogItems(fresh, recordId, client)) {

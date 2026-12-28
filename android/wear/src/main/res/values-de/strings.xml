@@ -26,4 +26,16 @@
     <string name="progress">%1$s von %2$s gekauft</string>
     <string name="on_device">Auf dem Handy gespeichert · Server offline</string>
     <string name="server_unavailable">Server nicht erreichbar</string>
+    <string name="display">Ansicht</string>
+    <string name="watch_only">Nur auf dieser Uhr</string>
+    <string name="compact">Kompaktansicht</string>
+    <string name="notes">Notizen zeigen</string>
+    <string name="alphabetical">A–Z sortieren</string>
+    <string name="like_phone">Wie am Handy</string>
+    <string name="at_end">Am Ende</string>
+    <string name="in_place">An Ort und Stelle</string>
+    <string name="hide_bought">Gekaufte ausblenden</string>
+    <string name="show_bought">Gekaufte anzeigen</string>
+    <string name="reset_display">Ansicht zurücksetzen</string>
+    <string name="add_on_phone">Mehr Listen am Handy hinzufügen</string>
 </resources>

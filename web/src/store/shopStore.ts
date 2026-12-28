@@ -24,6 +24,9 @@ interface SyncHistoryItem {
 }
 
 interface SyncState {
+    /** Reconfirmed on the current list read, never derived from a cached code. */
+    owner?: boolean;
+    accessDenied?: boolean;
     transport?: 'connecting' | 'live' | 'offline' | 'retrying' | 'error' | 'polling';
     connected: boolean;
     code: string | null;
@@ -44,12 +47,12 @@ export interface SavedList {
     id: string;
     name: string | null;
     emoji: string;
-    code: string | null;       // sync code, null => local list
+    code: string | null;       // non-owners may be linked without an invitation code
     recordId: string | null;   // PocketBase record id when synced
     isLocal: boolean;
     pendingName?: boolean;
     pendingEmoji?: boolean;
-    autoSync?: boolean;       // false after an explicit disconnect
+    autoSync?: boolean;       // only the hosted web app's initial workspace starts automatically
 }
 
 interface ListCache {
@@ -78,6 +81,21 @@ interface ServerWorkspace {
 }
 
 export const DEFAULT_LIST_ID = 'default';
+
+// Older clients saved a second copy of the active connection. The directory
+// is authoritative. A locally marked list may still carry an obsolete id.
+// Keep code-only invitations and genuine members without an invitation code.
+function restoredBinding(saved: Pick<ServerWorkspace, 'activeListId' | 'lists' | 'sync'>) {
+    const lists = saved.lists.map(list => list.isLocal && (list.recordId || list.code && list.autoSync === false)
+        ? { ...list, recordId: null, code: null, autoSync: false } : list);
+    const active = lists.find(list => list.id === saved.activeListId);
+    const recordId = active?.recordId || null;
+    return { lists, sync: {
+        ...saved.sync, recordId, code: active?.code || null,
+        connected: false, owner: false, accessDenied: false, transport: undefined,
+        lastSync: recordId && recordId === saved.sync.recordId ? saved.sync.lastSync : null,
+    } };
+}
 
 export interface ShopState extends ProductActions {
     // Data
@@ -206,7 +224,7 @@ export const useShopStore = create<ShopState>()(
             disabledProducts: [],
             disabledCategories: [],
             listName: null,
-            lists: [{ id: DEFAULT_LIST_ID, name: null, emoji: '🛒', code: null, recordId: null, isLocal: true }],
+            lists: [{ id: DEFAULT_LIST_ID, name: null, emoji: '🛒', code: null, recordId: null, isLocal: true, autoSync: true }],
             activeListId: DEFAULT_LIST_ID,
             listCaches: {},
             lang: 'ca',
@@ -582,7 +600,7 @@ export const useShopStore = create<ShopState>()(
                     [activeListId]: { items, categories, deletedItemIds, disabledProducts, disabledCategories, listName, code: sync.code, recordId: sync.recordId },
                 };
                 set({
-                    lists: [...lists, { id, name: name || null, emoji, code: null, recordId: null, isLocal: true, pendingEmoji: emoji !== '🛒' }],
+                    lists: [...lists, { id, name: name || null, emoji, code: null, recordId: null, isLocal: true, autoSync: false, pendingEmoji: emoji !== '🛒' }],
                     listCaches: newCaches,
                     activeListId: id,
                     items: [],
@@ -592,7 +610,7 @@ export const useShopStore = create<ShopState>()(
                     disabledCategories: [],
                     activeUsers: [],
                     listName: name || null,
-                    sync: { ...sync, connected: false, transport: undefined, lastSync: null, code: null, recordId: null, msg: '', msgType: 'info' as const },
+                    sync: { ...sync, connected: false, owner: false, accessDenied: false, transport: undefined, lastSync: null, code: null, recordId: null, msg: '', msgType: 'info' as const },
                 });
                 get().refreshCatalogProjection();
                 return id;
@@ -623,7 +641,7 @@ export const useShopStore = create<ShopState>()(
                     // Re-point sync at the target list; hooks (useListSync) reconnect for synced lists
                     sync: {
                         ...sync,
-                        connected: false, transport: undefined, lastSync: null,
+                        connected: false, owner: false, accessDenied: false, transport: undefined, lastSync: null,
                         code: target.code,
                         recordId: target.recordId,
                         msg: '',
@@ -658,7 +676,7 @@ export const useShopStore = create<ShopState>()(
                         listName: cached?.listName ?? next.name,
                         sync: {
                             ...state.sync,
-                            connected: false, transport: undefined, lastSync: null,
+                            connected: false, owner: false, accessDenied: false, transport: undefined, lastSync: null,
                             code: next.code,
                             recordId: next.recordId,
                             msg: '',
@@ -698,6 +716,10 @@ export const useShopStore = create<ShopState>()(
 
             setSyncState: (s) => set((state) => {
                 const sync = { ...state.sync, ...s };
+                if (sync.recordId !== state.sync.recordId) {
+                    sync.owner = false;
+                    sync.accessDenied = false;
+                }
                 // Keep the active list's sync linkage mirrored whenever code/recordId change
                 let lists = state.lists;
                 if ('code' in s || 'recordId' in s) {
@@ -717,10 +739,10 @@ export const useShopStore = create<ShopState>()(
                 deletedItemIds: [],
                 disabledProducts: [],
                 disabledCategories: [],
-                lists: state.lists.map(l => l.id === state.activeListId ? { ...l, name: null, code: null, recordId: null, isLocal: true } : l),
+                lists: state.lists.map(l => l.id === state.activeListId ? { ...l, name: null, code: null, recordId: null, isLocal: true, autoSync: false } : l),
                 categories: defaultCategories,
                 listName: null,
-                sync: { ...state.sync, connected: false, code: null, recordId: null, msg: '', msgType: 'info' as const },
+                sync: { ...state.sync, connected: false, owner: false, accessDenied: false, code: null, recordId: null, msg: '', msgType: 'info' as const },
             })),
             importData: (items, categories, listName) => {
                 const state = get();
@@ -859,7 +881,7 @@ export const useShopStore = create<ShopState>()(
                         emoji: '🛒',
                         code: sync.code ?? null,
                         recordId: sync.recordId ?? null,
-                        isLocal: !(sync.code),
+                        isLocal: !sync.code && !sync.recordId,
                     }];
                     persisted.activeListId = DEFAULT_LIST_ID;
                     persisted.listCaches = {};
@@ -877,6 +899,12 @@ export const useShopStore = create<ShopState>()(
                     }
                 }
                 return persisted;
+            },
+            merge: (persisted, initial) => {
+                const state = { ...initial, ...persisted as Partial<ShopState> };
+                const serverWorkspaces = Object.fromEntries(Object.entries(state.serverWorkspaces)
+                    .map(([url, saved]) => [url, { ...saved, ...restoredBinding(saved) }]));
+                return { ...state, serverWorkspaces, ...restoredBinding({ ...state, sync: { ...initial.sync, ...state.sync } }) };
             },
             partialize: (state) => ({
                 catalogEntries: state.catalogEntries,

@@ -51,6 +51,7 @@ class PocketBaseClient @Inject constructor(
     @Volatile private var legacyOrigin: String? = null
     @Volatile private var legacyPresence: String? = null
     val createBatchSize: Int get() = if (legacyOrigin == baseUrl) 15 else 100
+    internal val createWindowLimit: Int get() = if (legacyOrigin == baseUrl) 20 else 120
 
     @Synchronized fun setBaseUrl(url: String) {
         val clean = url.trim().trimEnd('/')

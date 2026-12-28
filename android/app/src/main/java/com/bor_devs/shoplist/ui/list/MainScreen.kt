@@ -208,7 +208,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp),
             )
             ListRefreshBox(
-                enabled = settings.serverUrl.isNotBlank() && (guest || activeList?.recordId != null || activeList?.autoSync == true),
+                enabled = settings.serverUrl.isNotBlank() && (guest || activeList?.deviceOnly == false),
                 refreshing = refreshing,
                 onRefresh = { vm.refresh() },
                 modifier = Modifier.fillMaxSize(),
@@ -365,7 +365,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
         com.bor_devs.shoplist.ui.components.ListSwitcherSheet(
             lists = lists, activeListId = activeListId, counts = listCounts,
             onSwitch = { vm.switchList(it) }, onCreate = { name, emoji -> vm.createLocalList(name, emoji) },
-            onDelete = { vm.deleteList(it) }, onJoinByCode = vm::showSync, onRename = if (canManage) ({ renaming = true }) else null, onDismiss = { showSwitcher = false },
+            onDelete = { vm.deleteList(it) }, onJoinByCode = vm::showJoin, onRename = if (canManage) ({ renaming = true }) else null, onDismiss = { showSwitcher = false },
         )
     }
 }

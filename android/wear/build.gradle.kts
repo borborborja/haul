@@ -7,10 +7,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-// Keep in sync with :app (same semantic version).
-val appVersionName = "1.15.0"
+// Both APKs share the same package, signing key and visible version.
+// F-Droid needs distinct version codes to index both device variants.
+val appVersionName = "1.16.0"
 val appVersionCode = appVersionName.split(".").let { (maj, min, patch) ->
-    maj.toInt() * 10000 + min.toInt() * 100 + patch.toInt()
+    maj.toInt() * 10000 + min.toInt() * 100 + patch.toInt() + 1
 }
 
 // Reuse the same release keystore as :app so the watch APK is signed identically.

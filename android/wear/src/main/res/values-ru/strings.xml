@@ -26,4 +26,16 @@
     <string name="progress">Куплено %1$s из %2$s</string>
     <string name="on_device">Сохранено на телефоне · сервер не в сети</string>
     <string name="server_unavailable">Сервер недоступен</string>
+    <string name="display">Вид списка</string>
+    <string name="watch_only">Только на часах</string>
+    <string name="compact">Компактный вид</string>
+    <string name="notes">Заметки</string>
+    <string name="alphabetical">По алфавиту</string>
+    <string name="like_phone">Как на телефоне</string>
+    <string name="at_end">В конце</string>
+    <string name="in_place">На месте</string>
+    <string name="hide_bought">Скрыть купленное</string>
+    <string name="show_bought">Показать купленное</string>
+    <string name="reset_display">Сбросить вид</string>
+    <string name="add_on_phone">Добавьте списки на телефоне</string>
 </resources>

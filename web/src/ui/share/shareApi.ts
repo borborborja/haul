@@ -67,4 +67,5 @@ export const removeItem = (token: string, itemId: string) =>
     }).then((r) => json<{ ok: boolean }>(r));
 
 // Build a public share URL for a token (used by the in-app share controls).
-export const shareUrl = (token: string) => `${window.location.origin}/s/${token}`;
+export const shareUrl = (token: string, server = window.location.origin) =>
+    `${server.replace(/\/+$/, '')}/s/${encodeURIComponent(token)}`;

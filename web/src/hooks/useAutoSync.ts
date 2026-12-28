@@ -1,12 +1,15 @@
 import { useEffect } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { pb, ensureGuestSession } from '../lib/pocketbase';
-import { useShopStore } from '../store/shopStore';
+import { DEFAULT_LIST_ID, useShopStore, type ShopState } from '../store/shopStore';
 
-// "Server ⇒ everything synced." When a server is available and the active list
-// is still purely local (no code/recordId), promote it to a shared list
-// automatically. The local items (local_ ids) are then pushed by useListSync's
-// connect effect. Local-only mode remains for native builds with no serverUrl.
+export function startsOnServer(s: ShopState) {
+    return Capacitor.getPlatform() === 'web' && s.activeListId === DEFAULT_LIST_ID &&
+        !s.sync.code && !s.sync.recordId && s.lists.find(l => l.id === s.activeListId)?.autoSync === true;
+}
+
+// Only the hosted web app's initial workspace starts on its origin. A saved
+// local list needs explicit confirmation, even after sign-in or a reconnect.
 export function useAutoSync(invitation = false) {
     const connected = useShopStore((s) => s.sync.connected);
     const recordId = useShopStore((s) => s.sync.recordId);
@@ -14,26 +17,23 @@ export function useAutoSync(invitation = false) {
     const activeListId = useShopStore((s) => s.activeListId);
     const started = useShopStore((s) => s.items.length > 0 || !!s.listName);
     const serverUrl = useShopStore((s) => s.serverUrl);
-    const autoSync = useShopStore(s => s.lists.find(l => l.id === s.activeListId)?.autoSync !== false);
+    const autoSync = useShopStore(startsOnServer);
 
     useEffect(() => {
+        if (!autoSync) return;
         let cancelled = false;
         let running = false;
         let retry: ReturnType<typeof setTimeout>;
         let attempt = 0;
         const run = async () => {
             if (invitation || cancelled || running || !navigator.onLine) return;
-            // Web is always served by its origin; native needs an explicit server.
-            const serverAvailable = Capacitor.getPlatform() === 'web' || !!useShopStore.getState().serverUrl;
-            if (!serverAvailable) return;
             // Leave admin and explicit join-by-URL flows alone.
             if (window.location.hash.startsWith('#/admin') || window.location.pathname.startsWith('/admin')) return;
             const params = new URLSearchParams(window.location.search);
             if (params.get('c') || params.get('code')) return;
 
             const s = useShopStore.getState();
-            if (s.lists.find(l => l.id === s.activeListId)?.autoSync === false) return;
-            if (s.sync.connected || s.sync.recordId || s.sync.code) return;
+            if (!startsOnServer(s) || s.sync.connected) return;
             // Never auto-create the pristine default list (no name, no items) — that
             // produced empty "shadow" lists, e.g. for an account that already has
             // lists elsewhere. Only promote a list the user actually started.

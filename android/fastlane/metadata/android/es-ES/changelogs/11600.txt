@@ -1,0 +1,3 @@
+Las listas locales dejan de mostrar errores de sincronización. En Compartir puedes revisar la cuenta, el servidor y los datos antes de activarla.
+Mejoran las invitaciones, la copia de enlaces y la sincronización de listas grandes.
+En Wear OS, pulsa Cambiar de lista y elige cómo ver las notas y los productos comprados. También tienes vista compacta y orden alfabético.

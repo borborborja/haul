@@ -26,4 +26,16 @@
     <string name="progress">%2$s में से %1$s खरीदे</string>
     <string name="on_device">फ़ोन पर सहेजा · सर्वर ऑफ़लाइन है</string>
     <string name="server_unavailable">सर्वर उपलब्ध नहीं है</string>
+    <string name="display">सूची का दृश्य</string>
+    <string name="watch_only">सिर्फ़ इस घड़ी पर</string>
+    <string name="compact">छोटा दृश्य</string>
+    <string name="notes">नोट दिखाएँ</string>
+    <string name="alphabetical">नाम से क्रम लगाएँ</string>
+    <string name="like_phone">फ़ोन जैसा</string>
+    <string name="at_end">अंत में</string>
+    <string name="in_place">उसी जगह</string>
+    <string name="hide_bought">खरीदे हुए छिपाएँ</string>
+    <string name="show_bought">खरीदे हुए दिखाएँ</string>
+    <string name="reset_display">दृश्य रीसेट करें</string>
+    <string name="add_on_phone">फ़ोन पर और सूचियाँ जोड़ें</string>
 </resources>

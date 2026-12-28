@@ -120,6 +120,41 @@ describe('contextual product commands', () => {
         expect(useShopStore.getState().items).toEqual(before);
     });
 
+    it('rebuilds acknowledged and hidden suggestions when keeping an independent local copy', async () => {
+        const { disconnectList } = await import('../../ui/shared/listConnection');
+        const state = useShopStore.getState;
+        await state().createProduct(draft);
+        await state().deactivateProduct(state().categories.fruit.items[0]);
+        const original = state().items[0];
+        state().bindLocalCatalog('former');
+        state().setSyncState({ recordId: 'former', connected: true, owner: true });
+        useShopStore.setState(s => ({
+            items: [
+                { ...original, id: 'remote', dirty: true, externalId: original.id },
+                { ...original, id: 'history', checked: true, inList: false },
+                { ...original, id: 'deleted' },
+            ],
+            deletedItemIds: ['deleted'],
+            catalogEntries: s.catalogEntries.map(e => ({ ...e, remoteId: e.id, acknowledged: e.revision })),
+        }));
+        disconnectList();
+        const copy = state();
+        expect(copy.sync).toMatchObject({ connected: false, recordId: null, owner: false });
+        expect(copy.catalogSyncStatus).toBe('saved');
+        expect(copy.deletedItemIds).toEqual([]);
+        const product = copy.catalogEntries.find(row => row.collection === 'list_items')!;
+        expect(product.id).not.toBe(original.catalogSourceId);
+        expect(copy.disabledProducts).toEqual(['source:custom:' + product.id]);
+        expect(copy.items).toHaveLength(2);
+        expect(copy.items[0]).toMatchObject({ name: 'Mango', note: draft.note, quantity: draft.quantity, inList: true });
+        expect(copy.items[1]).toMatchObject({ inList: false, checked: true });
+        expect(copy.items.every(row => row.id.startsWith('local_') && row.catalogSourceId === product.id && !row.dirty)).toBe(true);
+        expect(copy.catalogEntries.every(e => !e.remoteId && !e.remoteListId && !e.acknowledged)).toBe(true);
+        state().bindLocalCatalog('new');
+        expect(state().catalogEntries.every(e => e.remoteListId === 'new')).toBe(true);
+        expect(mocks.create).not.toHaveBeenCalled();
+    });
+
     it('retains pending records through old remote snapshots and isolated list changes', async () => {
         const original = useShopStore.getState().activeListId;
         await useShopStore.getState().createProduct(draft);

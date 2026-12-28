@@ -26,4 +26,16 @@
     <string name="progress">%2$s üründen %1$s tanesi alındı</string>
     <string name="on_device">Telefona kaydedildi · sunucu çevrimdışı</string>
     <string name="server_unavailable">Sunucuya ulaşılamıyor</string>
+    <string name="display">Görünüm</string>
+    <string name="watch_only">Yalnızca saatte</string>
+    <string name="compact">Kompakt görünüm</string>
+    <string name="notes">Notları göster</string>
+    <string name="alphabetical">A–Z sırala</string>
+    <string name="like_phone">Telefondaki gibi</string>
+    <string name="at_end">Sonda</string>
+    <string name="in_place">Yerinde</string>
+    <string name="hide_bought">Alınanları gizle</string>
+    <string name="show_bought">Alınanları göster</string>
+    <string name="reset_display">Görünümü sıfırla</string>
+    <string name="add_on_phone">Telefondan liste ekleyin</string>
 </resources>

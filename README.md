@@ -27,14 +27,14 @@ Haul is one product across three clients sharing a single backend: a responsive 
 ### Features
 - **Plan & Shop modes** — organise by category, then check items off with a live progress ring.
 - **Quick add** — type `2 kg apples # green` or paste up to 100 lines. Review categories, skip duplicates and undo the whole paste.
-- **Share and sync** — tap the cloud or Share, then send a code, link or QR. Choose the same server on both devices. Joining preserves your previous list.
+- **Share and sync** — for a local list, choose **Share → Turn on sync** and confirm the server and account. The list starts private. Invite people, share a code or QR, or create a public link with chosen permissions. Joining another list keeps your previous one.
 - **Connection status** — see what is waiting to sync. After the first snapshot, Haul requests only changes. If a device checks off milk offline and someone changes its note, both edits survive reconnection.
-- **Multi-list** — keep separate lists, switch in a tap.
+- **Multiple lists** — new lists start on your device. On the web, the first list syncs automatically when you name it or add a product. Choose **Keep it in this browser only** before that first edit to keep it local.
 - **Offline-first** — works without signal; changes sync when you reconnect.
 - **Views** — list, compact and grid; **auto-clean** of bought items.
 - **Light & Dark** themes, **15 languages** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Android home-screen widgets**, including a Shop-mode widget.
-- **Wear OS** — install both APKs from the [same release](https://github.com/borborborja/haul/releases/latest). Your watch picks up your phone’s lists, language and item order. Tap the list name to switch on both devices, check off products or browse saved copies offline.
+- **Wear OS** — install both APKs from the [same release](https://github.com/borborborja/haul/releases/latest). **Change list** switches both devices. Under **List display**, choose compact rows, notes, A–Z order and where to show bought items. These settings stay on the watch. Browse saved copies offline.
 
 ### Get it
 - **Web / PWA:** run the Docker image (below) and open it in the browser → *Add to Home Screen* to install.
@@ -62,14 +62,14 @@ Haul és un sol producte amb tres clients que comparteixen un backend: una **app
 ### Funcions
 - **Modes Planificar i Comprar** — organitza per categories i marca els productes amb un anell de progrés en viu.
 - **Afegit ràpid** — escriu `2 kg de pomes # verdes` o enganxa fins a 100 línies. Revisa les categories, omet duplicats i desfés el lot amb un toc.
-- **Comparteix i sincronitza** — toca el núvol o Comparteix i envia el codi, l’enllaç o el QR. Tria el mateix servidor als dos dispositius. Quan t’uneixes a una altra llista, conserves l’anterior.
+- **Comparteix i sincronitza** — si la llista és local, toca **Comparteix → Activa la sincronització** i confirma el servidor i el compte. La llista és privada fins que la comparteixis. Pots convidar persones, enviar un codi o un QR o crear un enllaç públic amb els permisos que triïs. Quan t’uneixes a una altra llista, conserves l’anterior.
 - **Estat de la connexió** — consulta els canvis pendents. Després de la primera lectura, Haul només demana els canvis. Si marques la llet sense connexió i algú en canvia la nota, totes dues edicions es conserven quan tornes a tenir xarxa.
-- **Múltiples llistes** — llistes separades, canvi amb un toc.
+- **Múltiples llistes** — les llistes noves comencen en local. Al web, la primera llista se sincronitza automàticament quan hi poses nom o hi afegeixes un producte. Si la vols mantenir en local, abans toca **Desa-la només en aquest navegador**.
 - **Offline-first** — funciona sense cobertura; els canvis se sincronitzen en reconnectar.
 - **Vistes** — llista, compacta i graella; **autoneteja** dels productes comprats.
 - Temes **Clar i Fosc**, **15 idiomes** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Widgets** per a la pantalla d'inici d'Android, inclòs un widget de mode compra.
-- **Wear OS** — instal·la els dos APK de la [mateixa versió](https://github.com/borborborja/haul/releases/latest). El rellotge adopta les llistes, l’idioma i l’ordre dels productes del mòbil. Toca el nom de la llista per canviar-la als dos dispositius, marca les compres o consulta les còpies desades sense connexió.
+- **Wear OS** — instal·la els dos APK de la [mateixa versió](https://github.com/borborborja/haul/releases/latest). Toca **Canvia de llista** per obrir la llista que triïs als dos dispositius. A **Opcions de vista** pots triar la vista compacta, les notes, l’ordre alfabètic i on mostrar els comprats. Aquests ajustos es desen al rellotge. Sense connexió, pots consultar les còpies desades.
 
 ### Com obtenir-lo
 - **Web / PWA:** executa la imatge Docker (a sota) i obre-la al navegador → *Afegir a la pantalla d'inici* per instal·lar-la.
@@ -89,14 +89,14 @@ Haul es un único producto con tres clientes que comparten un backend: una **app
 ### Funciones
 - **Modos Planificar y Comprar** — organiza por categorías y marca los productos con un anillo de progreso en vivo.
 - **Añadido rápido** — escribe `2 kg de manzanas # verdes` o pega hasta 100 líneas. Revisa las categorías, omite duplicados y deshaz el lote con un toque.
-- **Comparte y sincroniza** — toca la nube o Compartir y envía el código, el enlace o el QR. Usa el mismo servidor en ambos dispositivos. Al unirte a otra lista conservas la anterior.
+- **Comparte y sincroniza** — si la lista es local, toca **Compartir → Activar la sincronización** y confirma el servidor y la cuenta. La lista será privada hasta que la compartas. Puedes invitar a personas, enviar un código o un QR o crear un enlace público con los permisos que elijas. Al unirte a otra lista conservas la anterior.
 - **Estado de la conexión** — consulta los cambios pendientes. Tras la primera lectura, Haul solo solicita los cambios. Si marcas la leche sin conexión y otra persona cambia la nota, ambas ediciones se conservan al recuperar la red.
-- **Multilista** — listas separadas, cambio con un toque.
+- **Varias listas** — las listas nuevas empiezan en local. En la web, la primera lista se sincroniza automáticamente cuando le pones nombre o añades un producto. Si prefieres mantenerla en local, antes pulsa **Guardarla solo en este navegador**.
 - **Offline-first** — funciona sin cobertura; los cambios se sincronizan al reconectar.
 - **Vistas** — lista, compacta y cuadrícula; **autolimpieza** de lo comprado.
 - Temas **Claro y Oscuro**, **15 idiomas** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
 - **Widgets** para la pantalla de inicio de Android, incluido un widget de modo compra.
-- **Wear OS** — instala los dos APK de la [misma versión](https://github.com/borborborja/haul/releases/latest). El reloj adopta las listas, el idioma y el orden de los productos del móvil. Toca el nombre de la lista para cambiarla en ambos dispositivos, marca las compras o consulta las copias guardadas sin conexión.
+- **Wear OS** — instala los dos APK de la [misma versión](https://github.com/borborborja/haul/releases/latest). Pulsa **Cambiar de lista** para abrir la lista elegida en ambos dispositivos. En **Opciones de vista** puedes elegir la vista compacta, las notas, el orden alfabético y dónde mostrar los productos comprados. Estos ajustes se guardan en el reloj. Sin conexión, puedes consultar las copias guardadas.
 
 ### Cómo obtenerlo
 - **Web / PWA:** ejecuta la imagen Docker (abajo) y ábrela en el navegador → *Añadir a pantalla de inicio* para instalarla.

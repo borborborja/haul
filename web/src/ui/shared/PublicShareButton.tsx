@@ -1,143 +1,86 @@
-import { useEffect, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
-import { Copy, MessageCircle, Send } from 'lucide-react';
+import { useState } from 'react';
+import { Check, Copy, Link2, MessageCircle, Send } from 'lucide-react';
+import { actions } from '../../data/actions';
+import { tt } from '../../data/i18n';
 import { pb } from '../../lib/pocketbase';
+import { useShopStore } from '../../store/shopStore';
 import { shareUrl, type ShareMode } from '../share/shareApi';
-import type { UIDict } from '../../data/i18n';
+import AccessibleDialog from './AccessibleDialog';
 
-interface ShareState { token: string; mode: string }
+interface ShareState { token: string; mode: ShareMode | '' }
 
-interface Props {
-    recordId: string | null;
-    t: UIDict;
-    // Parent renders its own button styling and calls `open` to launch the modal.
-    trigger: (open: () => void) => ReactNode;
-}
-
-const MINT = '#10B981';
-const INK = '#06231A';
-
-export default function PublicShareButton(props: Props) {
-    return <PublicShareControls key={props.recordId} {...props} />;
-}
-
-function PublicShareControls({ recordId, t, trigger }: Props) {
+export default function PublicShareButton({ recordId }: { recordId: string | null }) {
+    const lang = useShopStore(s => s.lang);
+    const t = tt(lang);
+    const a = actions(lang);
     const [open, setOpen] = useState(false);
-    const [state, setState] = useState<ShareState>({ token: '', mode: '' });
+    const [state, setState] = useState<ShareState | null>(null);
     const [busy, setBusy] = useState(false);
-    const [copied, setCopied] = useState(false);
-
-    useEffect(() => {
-        if (!open || !recordId) return;
-        let cancelled = false;
-        setBusy(true);
-        setCopied(false);
-        pb.send<ShareState>(`/api/shoplist/lists/${recordId}/share`, { method: 'GET' })
-            .then(value => { if (!cancelled) setState(value); })
-            .catch(() => { if (!cancelled) setState({ token: '', mode: '' }); })
-            .finally(() => { if (!cancelled) setBusy(false); });
-        return () => { cancelled = true; };
-    }, [open, recordId]);
-
-    const setMode = async (mode: ShareMode, rotate = false) => {
-        if (!recordId) return;
-        setBusy(true);
-        try {
-            const res = await pb.send<ShareState>(`/api/shoplist/lists/${recordId}/share`, { method: 'POST', body: { mode, rotate } });
-            setState(res);
-        } catch { /* owner-only / offline */ } finally { setBusy(false); }
-    };
-
-    const stop = async () => {
-        if (!recordId) return;
-        setBusy(true);
-        try {
-            await pb.send(`/api/shoplist/lists/${recordId}/share/revoke`, { method: 'POST' });
-            setState({ token: '', mode: '' });
-        } catch { /* ignore */ } finally { setBusy(false); }
-    };
-
-    const copy = async () => {
-        try {
-            await navigator.clipboard.writeText(shareUrl(state.token));
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1800);
-        } catch { /* clipboard blocked */ }
-    };
-
-    const whatsapp = () => window.open(`https://wa.me/?text=${encodeURIComponent(shareUrl(state.token))}`, '_blank');
-    const telegram = () => window.open(`https://t.me/share/url?url=${encodeURIComponent(shareUrl(state.token))}`, '_blank');
-
-    const modes: { key: ShareMode; label: string; sub: string }[] = [
+    const [message, setMessage] = useState('');
+    const [error, setError] = useState('');
+    const modes = [
         { key: 'read', label: t.shareModeRead, sub: t.shareModeReadSub },
         { key: 'shop', label: t.shareModeShop, sub: t.shareModeShopSub },
         { key: 'plan', label: t.shareModePlan, sub: t.shareModePlanSub },
-    ];
+    ] as const;
 
-    const active = state.mode !== '' && state.token !== '';
+    const run = async (action: (path: string) => Promise<ShareState>) => {
+        if (!recordId || busy) return;
+        setBusy(true); setMessage(''); setError('');
+        try { setState(await action(`/api/shoplist/lists/${recordId}/share`)); }
+        catch (e) {
+            const status = (e as { status?: number }).status;
+            setError(status === 403 ? a.ownerOnly : status === 401 || status === 404 ? a.noPermission : a.actionFailed);
+        } finally { setBusy(false); }
+    };
+    const load = () => run(path => pb.send<ShareState>(path, { method: 'GET' }));
+    const choose = (mode: ShareMode, rotate = false) => run(async path => {
+        const res = await pb.send<ShareState>(path, { method: 'POST', body: { mode, rotate } });
+        if (!res.token || res.mode !== mode) throw new Error('Missing public link');
+        return res;
+    });
+    const revoke = () => run(async path => {
+        await pb.send(path + '/revoke', { method: 'POST' });
+        return { token: '', mode: '' };
+    });
+    const link = state?.token && state.mode ? shareUrl(state.token, pb.baseURL) : '';
+    const copy = async () => {
+        try { await navigator.clipboard.writeText(link); setMessage(t.linkCopied); }
+        catch { setMessage(a.manualCopy); }
+    };
 
-    const modal = open ? createPortal(
-        <div onClick={() => setOpen(false)} style={overlay}>
-            <div onClick={(e) => e.stopPropagation()} style={sheet}>
-                <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', marginBottom: 4 }}>
-                    <h2 style={{ fontFamily: '"Bricolage Grotesque", sans-serif', fontWeight: 800, fontSize: 21, margin: 0, color: INK }}>{t.publicLink}</h2>
-                    <button onClick={() => setOpen(false)} style={{ border: 'none', background: 'transparent', fontSize: 22, lineHeight: 1, cursor: 'pointer', color: 'rgba(6,35,26,0.4)' }}>×</button>
-                </div>
-                <p style={{ margin: '0 0 16px', fontSize: 13.5, color: 'rgba(6,35,26,0.6)' }}>{t.publicLinkSub}</p>
-
-                <div style={{ fontFamily: 'DM Mono, monospace', fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.8, color: 'rgba(6,35,26,0.5)', marginBottom: 9 }}>{t.chooseAccess}</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: active ? 18 : 4 }}>
-                    {modes.map((m) => {
-                        const sel = state.mode === m.key;
-                        return (
-                            <button key={m.key} disabled={busy} onClick={() => setMode(m.key)} style={{
-                                textAlign: 'left', display: 'flex', flexDirection: 'column', gap: 2, cursor: 'pointer',
-                                border: sel ? `2px solid ${MINT}` : '1px solid rgba(6,35,26,0.14)', borderRadius: 13,
-                                padding: '11px 14px', background: sel ? 'rgba(16,185,129,0.07)' : '#fff', color: INK,
-                            }}>
-                                <span style={{ fontWeight: 700, fontSize: 14.5 }}>{m.label}{sel && <span style={{ color: MINT }}> ✓</span>}</span>
-                                <span style={{ fontSize: 12.5, color: 'rgba(6,35,26,0.55)' }}>{m.sub}</span>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                {active && (
-                    <>
-                        <div style={{ display: 'flex', gap: 8, alignItems: 'center', background: 'rgba(6,35,26,0.05)', borderRadius: 11, padding: '10px 12px', marginBottom: 10 }}>
-                            <span style={{ flex: 1, fontFamily: 'DM Mono, monospace', fontSize: 12.5, color: INK, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{shareUrl(state.token)}</span>
-                        </div>
-                        <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-                            <button onClick={copy} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 7, border: 'none', background: MINT, color: '#fff', borderRadius: 11, padding: '11px 12px', fontWeight: 700, fontSize: 13.5, cursor: 'pointer' }}><Copy size={15} />{copied ? t.linkCopied : t.copyLink}</button>
-                            <button onClick={whatsapp} aria-label="WhatsApp" style={{ ...iconBtn, color: '#25D366' }}><MessageCircle size={18} /></button>
-                            <button onClick={telegram} aria-label="Telegram" style={{ ...iconBtn, color: '#229ED9' }}><Send size={18} /></button>
-                        </div>
-                        <div style={{ display: 'flex', gap: 8 }}>
-                            <button disabled={busy} onClick={() => setMode(state.mode as ShareMode, true)} style={ghost}>{t.regenerate}</button>
-                            <button disabled={busy} onClick={stop} style={{ ...ghost, color: '#B42318', borderColor: 'rgba(180,35,24,0.25)' }}>{t.stopSharing}</button>
-                        </div>
-                    </>
-                )}
+    return <>
+        <button type="button" className="haul-btn" disabled={!recordId} onClick={() => {
+            setOpen(true); setState(null); void load();
+        }}><Link2 size={17} />{t.publicLink}</button>
+        {open && recordId && <AccessibleDialog title={t.publicLink} onClose={() => setOpen(false)}>
+            <div className="haul-form" aria-busy={busy}>
+                <p className="haul-help">{t.publicLinkSub}</p>
+                <strong>{t.chooseAccess}</strong>
+                {modes.map(m => <button key={m.key} type="button" className="haul-btn haul-permission"
+                    aria-pressed={m.key === state?.mode} disabled={busy || !state} onClick={() => void choose(m.key)}>
+                    <strong>{m.label} {m.key === state?.mode && <Check size={16} />}</strong>
+                    <span className="haul-help">{m.sub}</span>
+                </button>)}
+                {busy && <progress className="haul-share-progress" />}
+                {error && <p className="haul-error" role="alert">{error}</p>}
+                {!state && !busy && <button className="haul-btn" onClick={() => void load()}>{t.retry}</button>}
+                {link && state?.mode && <>
+                    <label className="haul-field">{t.sharingActive}
+                        <input className="haul-input" value={link} readOnly onFocus={e => e.currentTarget.select()} />
+                    </label>
+                    <div className="haul-handoff">
+                        <button className="haul-btn haul-btn-primary" disabled={busy} onClick={() => void copy()}><Copy size={16} />{t.copyLink}</button>
+                        <button className="haul-btn" aria-label="WhatsApp" disabled={busy}
+                            onClick={() => window.open('https://wa.me/?text=' + encodeURIComponent(link), '_blank', 'noopener')}><MessageCircle size={18} /></button>
+                        <button className="haul-btn" aria-label="Telegram" disabled={busy}
+                            onClick={() => window.open('https://t.me/share/url?url=' + encodeURIComponent(link), '_blank', 'noopener')}><Send size={18} /></button>
+                    </div>
+                    {message && <p className="haul-help" role="status">{message}</p>}
+                    <button className="haul-btn" disabled={busy} onClick={() => { if (state.mode) void choose(state.mode, true); }}>{t.regenerate}</button>
+                    <button className="haul-btn haul-btn-quiet" disabled={busy} onClick={() => void revoke()}>{t.stopSharing}</button>
+                </>}
             </div>
-        </div>, document.body) : null;
-
-    return <>{trigger(() => setOpen(true))}{modal}</>;
+        </AccessibleDialog>}
+    </>;
 }
-
-const overlay: React.CSSProperties = {
-    position: 'fixed', inset: 0, background: 'rgba(6,35,26,0.4)', backdropFilter: 'blur(3px)',
-    display: 'flex', alignItems: 'flex-end', justifyContent: 'center', zIndex: 1000, padding: 14,
-};
-const sheet: React.CSSProperties = {
-    width: '100%', maxWidth: 440, background: '#FBFAF6', borderRadius: 20, padding: 22,
-    boxShadow: '0 20px 60px rgba(6,35,26,0.3)', fontFamily: 'DM Sans, system-ui, sans-serif',
-    maxHeight: '88dvh', overflowY: 'auto', marginBottom: 'env(safe-area-inset-bottom)',
-};
-const ghost: React.CSSProperties = {
-    flex: 1, border: '1px solid rgba(6,35,26,0.16)', background: '#fff', color: INK,
-    borderRadius: 11, padding: '10px 12px', fontWeight: 600, fontSize: 13.5, cursor: 'pointer',
-};
-const iconBtn: React.CSSProperties = {
-    display: 'flex', alignItems: 'center', justifyContent: 'center', width: 44,
-    border: '1px solid rgba(6,35,26,0.14)', background: '#fff', borderRadius: 11, cursor: 'pointer', flexShrink: 0,
-};

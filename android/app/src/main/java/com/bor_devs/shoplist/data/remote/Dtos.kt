@@ -46,7 +46,22 @@ data class JoinResponse(val listId: String = "", val name: String = "", val role
 data class AdminLinkResponse(val token: String = "")
 
 @Serializable
-data class AddAdminResponse(val ok: Boolean = false, val noAccount: Boolean = false)
+data class AddAdminResponse(
+    val invited: Boolean = false,
+    val alreadyMember: Boolean = false,
+    val noAccount: Boolean = false,
+    val ok: Boolean = false, // older servers granted access immediately
+) {
+    fun result(): AdminResult = when {
+        noAccount -> AdminResult.NO_ACCOUNT
+        alreadyMember -> AdminResult.ALREADY_MEMBER
+        invited -> AdminResult.INVITED
+        ok -> AdminResult.ADDED
+        else -> error("Unrecognized invitation response")
+    }
+}
+
+enum class AdminResult { INVITED, ALREADY_MEMBER, NO_ACCOUNT, ADDED }
 
 @Serializable
 data class MemberDto(

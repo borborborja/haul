@@ -15,13 +15,19 @@ data class SavedList(
     val emoji: String = "🛒", // 🛒
     val code: String? = null,
     val recordId: String? = null,
-    val isLocal: Boolean = true,
+    val isLocal: Boolean = recordId.isNullOrBlank() && code.isNullOrBlank(),
     /** "owner" | "admin" (full member) | "guest" (opened a share link, mode-limited). */
     val role: String = "owner",
+    /** Legacy opt-out. A true value alone is never permission to upload a local list. */
     val autoSync: Boolean = true,
     val pendingName: Boolean = false,
     val pendingEmoji: Boolean = false,
-)
+) {
+    // A code without a record id is a legacy connection to restore. A record
+    // without a code is normal for members. Neither implies ownership.
+    val deviceOnly: Boolean
+        get() = role != "guest" && (isLocal || !autoSync || recordId.isNullOrBlank() && code.isNullOrBlank())
+}
 
 /** Snapshot of a non-active list's item, persisted in DataStore. */
 @Serializable

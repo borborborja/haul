@@ -1,5 +1,16 @@
 # Publishing on F-Droid
 
+## Borja · Apps
+
+The [personal F-Droid repository](https://github.com/borborborja/fdroid)
+indexes the original signed phone and Wear OS APKs from a stable GitHub
+Release. Publish both together with the same version name, application ID
+and signing certificate. Use distinct version codes so both variants are
+available. See the [catalog maintenance guide](https://github.com/borborborja/fdroid/blob/main/MANTENIMIENTO.md)
+for the local signing and verification steps.
+
+## Upstream recipe
+
 This repo is set up to be buildable by the F-Droid build server with no
 local secrets. Follow the checklist below to submit.
 
@@ -16,12 +27,13 @@ local secrets. Follow the checklist below to submit.
 ## Pre-submit checklist
 
 - [x] FOSS license present (`LICENSE`, MIT).
-- [x] No proprietary dependencies (no Google Services, Firebase, Crashlytics).
+- [ ] Check the build dependencies against upstream policy. The watch
+      companion uses the Google Play services Data Layer.
 - [x] No tracking / analytics SDKs.
 - [x] No hard-coded secrets in committed files.
 - [x] `applicationId` (`com.bor_devs.shoplist`) is unique and stable.
 - [x] Repo URL, issue tracker and changelog are public.
-- [ ] Tag a release on GitHub as `v1.12.3` (so the F-Droid recipe can `commit: v1.12.3`).
+- [ ] Use a published Git tag matching the version in the recipe.
 - [ ] Add 2–8 phone screenshots under
       `fastlane/metadata/android/en-US/images/phoneScreenshots/`
       (PNG, 1080×1920 or similar, named `01_*.png`, `02_*.png`, …).
@@ -30,7 +42,7 @@ local secrets. Follow the checklist below to submit.
 
 ## How F-Droid will build it
 
-1. F-Droid clones the repo at the tag `v1.12.3` and builds from `android/`.
+1. F-Droid clones the repo at the tag in the recipe and builds from `android/`.
 2. Removes `android/app/keystore.properties` (so the `if (keystorePropsFile.exists())`
    branch in `build.gradle.kts` is skipped — no signing config is added,
    F-Droid signs the APK with its own key).
@@ -45,7 +57,7 @@ local secrets. Follow the checklist below to submit.
    `metadata/` directory.
 3. Run `fdroid readmeta` and `fdroid lint com.bor_devs.shoplist`
    to verify locally (optional but recommended).
-4. Open a merge request titled `New app: ShoppingList`.
+4. Open a merge request titled `New app: Haul`.
 
 ## Reproducible builds (optional, recommended)
 

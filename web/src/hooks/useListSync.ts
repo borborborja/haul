@@ -94,12 +94,15 @@ export function useListSync() {
                 pullTimer = setTimeout(() => void pull(), delay);
             }
         };
-        const failed = (error: unknown) => {
+        const failed = (error: unknown, readingList = false) => {
             if (!current()) return;
             if (!navigator.onLine) { offline(); return; }
             const status = statusOf(error);
             const denied = [400, 401, 403, 404].includes(status);
-            state().setSyncState({ transport: denied ? 'error' : 'retrying', msgType: 'error' });
+            const accessDenied = readingList && [401, 403, 404].includes(status);
+            if (accessDenied) ready = false;
+            state().setSyncState({ transport: denied ? 'error' : 'retrying', msgType: 'error',
+                ...(accessDenied ? { accessDenied: true, connected: false, owner: false } : {}) });
             later(denied ? 60000 : Math.min(60000, Math.max(status === 429 ? 5000 : 0, 1500 * 2 ** attempts++)));
         };
         const applyMetadata = (list: ListMetadata) => {
@@ -198,7 +201,7 @@ export function useListSync() {
                 attach(client.collection('shopping_lists').subscribe<ListMetadata>(id, event => {
                     if (!current()) return;
                     if (event.action === 'update') applyMetadata(event.record);
-                    if (event.action === 'delete') failed({ status: 404 });
+                    if (event.action === 'delete') failed({ status: 404 }, true);
                 })),
                 ...catalogCollections.map(collection => attach(client.collection(collection).subscribe('*', event => {
                     if (!current() || event.record.list !== id) return;
@@ -230,7 +233,7 @@ export function useListSync() {
             removedDuringRead.clear();
             try {
                 if (!ready) {
-                    state().setSyncState({ transport: 'connecting' });
+                    state().setSyncState({ transport: 'connecting', connected: false, owner: false });
                     if (!await ensureGuestSession()) throw new Error('Session unavailable');
                 }
                 if (!current()) return;
@@ -258,12 +261,13 @@ export function useListSync() {
                 lastRead = Date.now();
                 ready = true;
                 attempts = 0;
-                state().setSyncState({ connected: true, transport: !navigator.onLine ? 'offline' : live ? 'live' : 'polling',
+                state().setSyncState({ connected: true, owner: !!changes.list.invite_code, accessDenied: false,
+                    transport: !navigator.onLine ? 'offline' : live ? 'live' : 'polling',
                     lastSync: lastRead, msg: '', msgType: 'success' });
                 later(live ? 90000 : 10000);
                 void state().checkAndAutoClear();
                 void push();
-            } catch (error) { failed(error); }
+            } catch (error) { failed(error, true); }
             finally {
                 pulling = false;
                 if (followUp && current()) { followUp = false; void pull(); }

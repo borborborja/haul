@@ -23,7 +23,6 @@ data class ActionStrings(
     val gridView: String = "Grid",
     val share: String = "Share",
     val syncTitle: String = "Sync and share",
-    val createCode: String = "Get a list code",
     val shareHelp: String = "Anyone with the code or link can edit this list. Use it only with people you trust.",
     val copyCode: String = "Copy code",
     val copied: String = "Copied",
@@ -48,7 +47,6 @@ data class ActionStrings(
     val rename: String = "Rename list",
     val pair: String = "Connect a device",
     val serverNeeded: String = "Set up a server in Settings to use this list on another device.",
-    val noCode: String = "Ask the list owner for an invitation code.",
     val present: String = "Active now",
     val removeList: String = "Remove this list from this device? Unsynced changes will be lost.",
 )
@@ -75,7 +73,6 @@ private val caActions = ActionStrings(
     gridView = "Graella",
     share = "Comparteix",
     syncTitle = "Sincronitza i comparteix",
-    createCode = "Obtén un codi de llista",
     shareHelp = "Qui tingui el codi o l’enllaç podrà editar aquesta llista. Comparteix-lo només amb persones de confiança.",
     copyCode = "Copia el codi",
     copied = "Copiat",
@@ -100,7 +97,6 @@ private val caActions = ActionStrings(
     rename = "Canvia el nom de la llista",
     pair = "Connecta un dispositiu",
     serverNeeded = "Configura un servidor als ajustos per fer servir la llista en un altre dispositiu.",
-    noCode = "Demana un codi d’invitació al propietari de la llista.",
     present = "En línia ara",
     removeList = "Vols eliminar la llista d’aquest dispositiu? Es perdran els canvis pendents.",
 )
@@ -125,7 +121,6 @@ private val esActions = ActionStrings(
     gridView = "Cuadrícula",
     share = "Compartir",
     syncTitle = "Sincronizar y compartir",
-    createCode = "Obtener un código de lista",
     shareHelp = "Quien tenga el código o el enlace podrá editar esta lista. Compártelo solo con personas de confianza.",
     copyCode = "Copiar código",
     copied = "Copiado",
@@ -150,7 +145,6 @@ private val esActions = ActionStrings(
     rename = "Cambiar nombre de la lista",
     pair = "Conectar un dispositivo",
     serverNeeded = "Configura un servidor en los ajustes para usar la lista en otro dispositivo.",
-    noCode = "Pide un código de invitación al propietario de la lista.",
     present = "En línea ahora",
     removeList = "¿Eliminar la lista de este dispositivo? Se perderán los cambios pendientes.",
 )

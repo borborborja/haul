@@ -1,8 +1,10 @@
 package com.bor_devs.shoplist.wear
 
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
 import com.bor_devs.shoplist.wear.presentation.WearApp
 import com.google.android.gms.wearable.DataMap
 import kotlinx.coroutines.runBlocking
@@ -11,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 
 class WearAppTest {
-    @get:Rule val compose = createComposeRule()
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
 
     private val milk = WItem("milk", "Llet", quantity = "2 L", note = "Sencera")
     private val bread = WItem("bread", "Pa")
@@ -22,16 +24,17 @@ class WearAppTest {
     private val state = mutableStateOf(WatchState(snap, Link.READY))
     private val checked = mutableListOf<WItem>()
     private val selected = mutableListOf<String>()
+    private val display = mutableStateOf(WatchDisplay())
 
     private fun show() {
         compose.setContent {
-            WearApp(state.value, { checked.add(it) }, { selected.add(it) }, {})
+            WearApp(state.value, { checked.add(it) }, { selected.add(it) }, {}, display.value) { display.value = it }
         }
     }
 
     @Test fun listChangeWaitsForPhoneAndSwitchesToItsRows() {
         show()
-        compose.onNodeWithText("Casa").performClick()
+        compose.onNodeWithText("Canvia de llista").assertIsDisplayed().assertHasClickAction().performClick()
         compose.onNodeWithText("Les meves llistes").assertExists()
         compose.onNodeWithText("Mercat").performClick()
         assertEquals(listOf("b"), selected)
@@ -45,6 +48,72 @@ class WearAppTest {
         compose.onNodeWithText("Pa").assertIsEnabled().performClick()
         assertEquals(listOf(bread), checked)
         compose.onNodeWithText("Llet").assertDoesNotExist()
+    }
+
+    @Test fun displayIsAvailableWithOneListAndAdjustsOnlyThisWatch() {
+        state.value = WatchState(snap.copy(directory = directory.copy(lists = listOf(home))), Link.READY)
+        show()
+        compose.onNodeWithContentDescription("Opcions de vista").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Vista compacta").assertIsOff().performClick().assertIsOn()
+        compose.onNodeWithText("Mostra les notes").assertIsOn().performClick().assertIsOff()
+        compose.runOnIdle {
+            assertTrue(display.value.compact)
+            assertFalse(display.value.notes)
+            assertEquals("Sencera", state.value.snapshot!!.items.single().note)
+        }
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("2 L").assertExists()
+        compose.onNodeWithText("2 L · Sencera").assertDoesNotExist()
+        compose.onNodeWithText("Canvia de llista").performClick()
+        compose.onNodeWithText("Afegeix més llistes al mòbil").assertExists()
+        assertTrue(checked.isEmpty() && selected.isEmpty())
+    }
+
+    @Test fun theViewMenuCanChangeAndResetTheOrderAndBoughtSection() {
+        show()
+        compose.onNodeWithContentDescription("Opcions de vista").performClick()
+        fun choose(label: String) {
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText(label))
+            compose.onNodeWithText(label).assertIsDisplayed().performClick()
+        }
+        choose("Ordre A–Z")
+        choose("Al final")
+        compose.runOnIdle { assertEquals(WatchDisplay(alphabetical = true, bought = BoughtView.END), display.value) }
+        choose("Al seu lloc")
+        compose.runOnIdle { assertEquals(BoughtView.INLINE, display.value.bought) }
+        choose("Amaga els comprats")
+        compose.runOnIdle { assertEquals(BoughtView.HIDDEN, display.value.bought) }
+        choose("Restableix la vista")
+        compose.runOnIdle { assertEquals(WatchDisplay(), display.value) }
+        assertTrue(checked.isEmpty() && selected.isEmpty())
+    }
+
+    @Test fun hiddenPurchasesCanStillBeReturnedWithoutChangingThePreference() {
+        val done = milk.copy(checked = true)
+        display.value = WatchDisplay(bought = BoughtView.HIDDEN)
+        state.value = WatchState(snap.copy(items = listOf(done)), Link.READY)
+        show()
+        compose.onNodeWithText("Tot comprat").assertExists()
+        compose.onNodeWithText("1 / 1").assertExists()
+        compose.onNodeWithText("Llet").assertDoesNotExist()
+        compose.onNodeWithText("Mostra els comprats").performClick()
+        compose.onNodeWithText("Llet").assertIsEnabled().performClick()
+        assertEquals(listOf(done), checked)
+        assertEquals(BoughtView.HIDDEN, display.value.bought)
+    }
+
+    @Test fun displayPreferencesSurviveAReopenAndCanBeReset() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val prefs = context.getSharedPreferences("watch_display_test", 0)
+        try {
+            val chosen = WatchDisplay(compact = true, notes = false, alphabetical = true, bought = BoughtView.END)
+            chosen.save(prefs)
+            assertEquals(chosen, WatchDisplay.read(context.getSharedPreferences("watch_display_test", 0)))
+            prefs.edit().putString("bought", "unknown").apply()
+            assertEquals(BoughtView.PHONE, WatchDisplay.read(prefs).bought)
+            WatchDisplay().save(prefs)
+            assertEquals(WatchDisplay(), WatchDisplay.read(prefs))
+        } finally { prefs.edit().clear().apply() }
     }
 
     @Test fun previewingOfflineDoesNotChangeThePhoneAndResumingFollowsIt() {

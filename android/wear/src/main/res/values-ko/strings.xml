@@ -26,4 +26,16 @@
     <string name="progress">%2$s개 중 %1$s개 구매 완료</string>
     <string name="on_device">휴대전화에 저장됨 · 서버 오프라인</string>
     <string name="server_unavailable">서버에 연결할 수 없어요</string>
+    <string name="display">보기 설정</string>
+    <string name="watch_only">이 시계에만 적용</string>
+    <string name="compact">간결하게 보기</string>
+    <string name="notes">메모 표시</string>
+    <string name="alphabetical">이름순 정렬</string>
+    <string name="like_phone">휴대전화와 동일</string>
+    <string name="at_end">목록 끝에</string>
+    <string name="in_place">제자리에</string>
+    <string name="hide_bought">구매한 항목 숨기기</string>
+    <string name="show_bought">구매한 항목 표시</string>
+    <string name="reset_display">보기 초기화</string>
+    <string name="add_on_phone">휴대전화에서 목록을 추가하세요</string>
 </resources>

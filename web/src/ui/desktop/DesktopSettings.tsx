@@ -1,7 +1,6 @@
 import { useState } from 'react';
-import { ChevronLeft, Download, Upload, RotateCcw, Trash2, Link2, Users } from 'lucide-react';
-import PublicShareButton from '../shared/PublicShareButton';
-import MembersButton from '../shared/MembersButton';
+import { ChevronLeft, Download, Upload, RotateCcw, Trash2 } from 'lucide-react';
+import SharingSettings from '../shared/SharingActions';
 import AvatarPicker from '../shared/AvatarPicker';
 import { useShopStore } from '../../store/shopStore';
 import { useHaulModel } from '../shared/model';
@@ -9,7 +8,6 @@ import { useProductFlow } from '../shared/productFlowContext';
 import CatalogManagement from '../shared/CatalogManagement';
 import { useAccountSync } from '../shared/useAccountSync';
 import { useSettingsExtras } from '../shared/useSettingsExtras';
-import SyncButton from '../shared/SyncButton';
 import { ACCENT, ACCENT_INK, DANGER, FONT_DISPLAY, FONT_MONO, alpha } from '../theme';
 import { APP_VERSION } from '../../data/version';
 import { LANGS, detectLang, type Lang } from '../../data/i18n';
@@ -25,7 +23,7 @@ export default function DesktopSettings({ onClose }: { onClose: () => void }) {
     const m = useHaulModel();
     const t = m.t;
     const {
-        lang, setLang, langManual, setLangManual, auth, sync, listName, showCompletedInline, autoClearEnabled, notifyOnAdd, notifyOnCheck,
+        lang, setLang, langManual, setLangManual, auth, showCompletedInline, autoClearEnabled, notifyOnAdd, notifyOnCheck,
         setShowCompletedInline, setAutoClearEnabled, setNotifyOnAdd, setNotifyOnCheck,
         registrationOpen,
     } = useShopStore();
@@ -34,7 +32,6 @@ export default function DesktopSettings({ onClose }: { onClose: () => void }) {
     // The web app is served by the backend, so it always talks to its own
     // origin — the server field only makes sense in the native (Capacitor) build.
     const isNative = Capacitor.getPlatform() !== 'web';
-    const hasServer = !isNative || !!extras.serverUrl;
 
     const flow = useProductFlow();
     const tab = flow.settingsTab;
@@ -86,32 +83,7 @@ export default function DesktopSettings({ onClose }: { onClose: () => void }) {
                             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>{extras.serverUrl || t.localMode}</div>
                         </div>
                         )}
-                        {/* sync hero (only when a server is configured) */}
-                        {hasServer && (
-                        <div style={{ gridColumn: 'span 2', background: 'linear-gradient(135deg,#13352A,#0E1D17)', borderRadius: 18, padding: 24, color: '#EAF2EC', position: 'relative', overflow: 'hidden' }}>
-                            <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 24, flexWrap: 'wrap' }}>
-                                <div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 10 }}>
-                                        <SyncButton />
-                                </div>
-                                    <div style={{ fontFamily: FONT_DISPLAY, fontWeight: 800, fontSize: 26, color: '#EAF2EC' }}>{listName || t.myList}</div>
-                                </div>
-                                <div style={{ display: 'flex', flexDirection: 'column', gap: 9 }}>
-                                    {sync.recordId ? <>
-                                        <PublicShareButton recordId={sync.recordId} t={t} trigger={(o) => (
-                                            <button onClick={o} style={{ ...greenBtn, display: 'flex', alignItems: 'center', gap: 7 }}><Link2 size={15} />{t.publicLink}</button>
-                                        )} />
-                                        <MembersButton recordId={sync.recordId} t={t} trigger={(o) => (
-                                            <button onClick={o} style={{ background: 'rgba(255,255,255,.08)', border: '1px solid rgba(255,255,255,.14)', borderRadius: 12, padding: '11px 16px', fontWeight: 600, fontSize: 13.5, color: '#EAF2EC', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 7 }}><Users size={15} />{t.members}</button>
-                                        )} />
-                                        <button onClick={acc.disconnect} style={{ ...ghostBtn, background: 'transparent', color: '#EAF2EC' }}>{t.disconnect}</button>
-                                    </> : (
-                                        <button disabled={acc.busy} onClick={acc.createShared} style={greenBtn}>{t.createList}</button>
-                                    )}
-                                </div>
-                            </div>
-                        </div>
-                        )}
+                        <SharingSettings />
                         {/* account */}
                         <div style={card}>
                             {auth.isLoggedIn ? <>

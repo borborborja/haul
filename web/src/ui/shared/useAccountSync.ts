@@ -1,7 +1,8 @@
 // Focused account + list-sync actions for the mobile Settings screen.
 // Adapted from SettingsModal so the new full-screen settings can create/join
 // shared lists and claim/login accounts without depending on that modal.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { localId } from '../../lib/localId';
 import { actions } from '../../data/actions';
 import { pb, ensureGuestSession } from '../../lib/pocketbase';
 import { useShopStore } from '../../store/shopStore';
@@ -10,6 +11,7 @@ import { isAccountSession } from '../../utils/auth';
 
 export function useAccountSync() {
     const [busy, setBusy] = useState(false);
+    const creating = useRef(false);
     const [error, setError] = useState('');
     const lang = useShopStore((s) => s.lang);
 
@@ -65,22 +67,32 @@ export function useAccountSync() {
         } finally { setBusy(false); }
     };
 
-    // Create a new shared list (gets an invite code).
+    // Called only from the confirmation for this local list and account.
     const createShared = async () => {
+        if (creating.current) return;
         if (!navigator.onLine) { setError(a.offline); return; }
         const scope = captureConnectionScope();
+        const auth = useShopStore.getState().auth;
+        if (scope.recordId || useShopStore.getState().sync.code) return;
+        creating.current = true;
         setBusy(true); setError('');
         try {
-            if (!pb.authStore.isValid) { await ensureGuestSession(); syncAccountState(); }
+            if (!pb.authStore.isValid) {
+                if (auth.isLoggedIn || !await ensureGuestSession()) throw new Error('Session unavailable');
+                syncAccountState();
+            }
             if (!isConnectionCurrent(scope)) return;
+            const user = scope.client.authStore.record?.id;
+            if (auth.userId && user !== auth.userId) throw new Error('Session changed');
             const { listName } = useShopStore.getState();
             const rec = await scope.client.send<{ id: string; name: string; inviteCode: string }>('/api/shoplist/lists', { method: 'POST', body: { name: listName || 'Shopping list' } });
-            if (!isConnectionCurrent(scope)) return;
-            if (!scope.recordId) useShopStore.getState().bindLocalCatalog(rec.id);
-            finishListConnection(rec.id, rec.inviteCode, { items: [], listName }, scope, true);
-        } catch (e: any) {
-            setError(e?.response?.message || e?.message || (lang === 'ca' ? 'No s’ha pogut crear la llista' : 'No se pudo crear la lista'));
-        } finally { setBusy(false); }
+            if (!isConnectionCurrent(scope) || user !== scope.client.authStore.record?.id) return;
+            if (!rec.id) throw new Error('Missing list id');
+            useShopStore.getState().bindLocalCatalog(rec.id);
+            finishListConnection(rec.id, rec.inviteCode, { items: [], listName: useShopStore.getState().listName }, scope, true);
+        } catch {
+            if (isConnectionCurrent(scope)) setError(a.activationFailed);
+        } finally { creating.current = false; setBusy(false); }
     };
 
     const disconnect = () => {
@@ -108,7 +120,7 @@ export function useAccountSync() {
     // Pull EVERY list this account is a member of into the local multi-list set,
     // so the same account shows the same lists on any device. Non-destructive:
     // merges by recordId, keeps existing local lists, then connects to one.
-    const recoverLists = async (): Promise<number> => {
+    const recoverLists = async (select = true): Promise<number> => {
         const client = pb;
         const token = client.authStore.token;
         const uid = pb.authStore.record?.id;
@@ -124,14 +136,14 @@ export function useAccountSync() {
         const known = new Map(st.lists.filter((l) => l.recordId).map((l) => [l.recordId as string, l.id] as const));
         const additions = server
             .filter((l) => !known.has(l.recordId))
-            .map((l) => ({ id: `list_${l.recordId}`, name: l.name, emoji: l.emoji, code: null, recordId: l.recordId, isLocal: false }));
+            .map((l) => ({ id: `list_${localId()}`, name: l.name, emoji: l.emoji, code: null, recordId: l.recordId, isLocal: false }));
         if (additions.length) useShopStore.setState({ lists: [...st.lists, ...additions] });
 
         // Switch to a recovered list so it connects (unless already on one of them).
         const activeRecord = st.lists.find((l) => l.id === st.activeListId)?.recordId;
-        if (!activeRecord || !server.some((l) => l.recordId === activeRecord)) {
-            const firstId = known.get(server[0].recordId) ?? `list_${server[0].recordId}`;
-            useShopStore.getState().switchList(firstId);
+        if (select && (!activeRecord || !server.some((l) => l.recordId === activeRecord))) {
+            const firstId = known.get(server[0].recordId) ?? additions[0]?.id;
+            if (firstId) useShopStore.getState().switchList(firstId);
         }
         return server.length;
     };
@@ -143,7 +155,7 @@ export function useAccountSync() {
             await pb.collection('users').authWithPassword(email, password);
             syncAccountState();
             // Bring in all of the account's lists (same account → same lists everywhere).
-            await recoverLists();
+            await recoverLists(false);
         } catch (e: any) {
             setError(e?.response?.message || e?.message || (lang === 'ca' ? 'No s’ha pogut iniciar sessió' : 'No se pudo iniciar sesión'));
         } finally { setBusy(false); }

@@ -26,4 +26,16 @@
     <string name="progress">%1$s de %2$s comprats</string>
     <string name="on_device">Desat al mòbil · sense servidor</string>
     <string name="server_unavailable">Servidor no disponible</string>
+    <string name="display">Opcions de vista</string>
+    <string name="watch_only">Només al rellotge</string>
+    <string name="compact">Vista compacta</string>
+    <string name="notes">Mostra les notes</string>
+    <string name="alphabetical">Ordre A–Z</string>
+    <string name="like_phone">Com al mòbil</string>
+    <string name="at_end">Al final</string>
+    <string name="in_place">Al seu lloc</string>
+    <string name="hide_bought">Amaga els comprats</string>
+    <string name="show_bought">Mostra els comprats</string>
+    <string name="reset_display">Restableix la vista</string>
+    <string name="add_on_phone">Afegeix més llistes al mòbil</string>
 </resources>

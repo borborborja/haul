@@ -111,6 +111,8 @@ data class SyncHistoryItem(
 
 enum class Transport { LOCAL, CONNECTING, LIVE, POLLING, OFFLINE, RETRYING, ERROR }
 
+enum class Activation { IDLE, CREATING, OFFLINE, SIGN_IN, FAILED }
+
 data class SyncState(
     val connected: Boolean = false,
     val code: String? = null,
@@ -120,6 +122,8 @@ data class SyncState(
     val syncHistory: List<SyncHistoryItem> = emptyList(),
     val transport: Transport = Transport.LOCAL,
     val lastSync: Long = 0,
+    val activation: Activation = Activation.IDLE,
+    val accessDenied: Boolean = false,
 )
 
 enum class MsgType { INFO, SUCCESS, ERROR }

@@ -115,6 +115,9 @@ interface CategoryDao {
     @Query("SELECT * FROM custom_items WHERE categoryKey = :key AND name = :name LIMIT 1")
     suspend fun findItem(key: String, name: String): CustomItemEntity?
 
+    @Query("DELETE FROM custom_items WHERE sourceId = :id OR (:remoteId != '' AND sourceId = :remoteId)")
+    suspend fun deleteBySource(id: String, remoteId: String)
+
     @Delete
     suspend fun deleteItem(item: CustomItemEntity)
 
@@ -169,12 +172,21 @@ interface PendingItemDeleteDao {
     @Query("DELETE FROM pending_item_deletes WHERE id = :id")
     suspend fun deleteById(id: String)
 
+    @Query("DELETE FROM pending_item_deletes WHERE listId = :listId")
+    suspend fun clearList(listId: String)
+
     @Query("DELETE FROM pending_item_deletes")
     suspend fun clear()
 }
 
 @Dao
 interface CatalogMutationDao {
+    @Query("DELETE FROM catalog_mutations WHERE origin = :origin AND localListId = :listId")
+    suspend fun clearList(origin: String, listId: String)
+
+    @Upsert
+    suspend fun upsertAll(rows: List<CatalogMutationEntity>)
+
     @Query("SELECT * FROM catalog_mutations WHERE origin = :origin AND localListId = :listId")
     suspend fun forList(origin: String, listId: String): List<CatalogMutationEntity>
 

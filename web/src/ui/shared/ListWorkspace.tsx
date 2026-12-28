@@ -5,6 +5,7 @@ import { useHaulModel } from './model';
 import { useAutoClean } from './useAutoClean';
 import ProgressRing from './ProgressRing';
 import ProductRows from './ProductRows';
+import { ListStorageHint } from './SyncButton';
 
 export function ListTitle({ onClick }: { onClick: () => void }) {
     const { t, lang, listSummaries } = useHaulModel();
@@ -48,6 +49,7 @@ export default function ListWorkspace() {
     const view = useShopStore(s => s.viewMode);
     const setView = useShopStore(s => s.setViewMode);
     const clear = useShopStore(s => s.clearCompleted);
+    const empty = useShopStore(s => !s.sync.recordId && !s.sync.code && !s.listName && s.items.length === 0);
     const shopping = mode === 'shopping';
     return <>
         {shopping && <ShopProgress />}
@@ -57,6 +59,7 @@ export default function ListWorkspace() {
                 <button className="haul-icon" key={key} aria-label={label} title={label} aria-pressed={view === key} onClick={() => setView(key)}><Icon size={18} /></button>)}
             </div>
         </div>}
+        {empty && <div className="haul-storage-hint"><ListStorageHint starter /></div>}
         <ProductRows shopping={shopping} />
         {shopping && done > 0 && <button className="haul-btn haul-clear-completed" onClick={clear}><Trash2 size={16} />{t.clear} {t.completed.toLowerCase()}</button>}
     </>;

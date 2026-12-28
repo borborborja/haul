@@ -19,6 +19,10 @@ fun shareText(context: Context, subject: String, text: String) {
 /** Builds the deep-link URL for a sync code (matches the web app links). */
 fun joinLink(server: String, code: String): String = server.trimEnd('/') + "/?c=" + code
 
+internal fun isValidServerUrl(url: String): Boolean = url.trim().toHttpUrlOrNull()?.let {
+    it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null
+} == true
+
 /** Only accept links from the user's configured instance. */
 fun invitationCode(input: String, server: String): String? {
     val text = input.trim()

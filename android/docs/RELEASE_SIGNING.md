@@ -6,10 +6,10 @@ with *"app not installed"*).
 
 ## How it works
 
-- The `Release` workflow ([`.github/workflows/release.yml`](../.github/workflows/release.yml))
-  reads four repository secrets and, when present, builds a **signed
-  `assembleRelease`** APK (R8 minify + resource shrink). Without them it falls
-  back to a debug-signed APK.
+- The [Android APK workflow](../../.github/workflows/android.yml) reads four
+  repository secrets and builds signed phone and Wear OS APKs. It checks
+  that both certificates match. A tagged build publishes the pair on
+  GitHub Releases. With no signing configuration it only checks debug builds.
 - Locally, `app/build.gradle.kts` reads `app/keystore.properties` (gitignored).
 
 ## Required GitHub Actions secrets
@@ -45,5 +45,5 @@ update after that installs cleanly.
 #   storePassword=...
 #   keyAlias=shoppinglist
 #   keyPassword=...
-./gradlew :app:assembleRelease
+./gradlew :app:assembleRelease :wear:assembleRelease
 ```

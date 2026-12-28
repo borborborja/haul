@@ -4,6 +4,9 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.bor_devs.shoplist.wear.*
@@ -39,9 +42,14 @@ class WearMainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val preferences = getSharedPreferences("watch_display", MODE_PRIVATE)
         setContent {
             val state by WearRepo.state.collectAsStateWithLifecycle()
-            WearApp(state, { check(state, it) }, { select(state, it) }, ::refresh)
+            var display by remember { mutableStateOf(WatchDisplay.read(preferences)) }
+            WearApp(state, { check(state, it) }, { select(state, it) }, ::refresh, display) {
+                display = it
+                it.save(preferences)
+            }
         }
     }
 

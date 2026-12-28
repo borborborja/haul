@@ -3,6 +3,7 @@ import type { RecordModel } from 'pocketbase';
 import { pb } from '../../lib/pocketbase';
 import { parsePbDate, hasPendingWrite } from '../../lib/syncMeta';
 import { useShopStore } from '../../store/shopStore';
+import { localListCopy } from '../../store/productActions';
 import type { Categories, ShopItem } from '../../types';
 
 export interface ConnectionData {
@@ -66,8 +67,13 @@ export function openInvitation(scope: ConnectionScope, id: string, code: string,
 }
 
 export function disconnectList(): void {
+    if (useShopStore.getState().sync.recordId) useShopStore.getState().initializeCatalogEntries();
     const state = useShopStore.getState();
-    useShopStore.setState({ lists: state.lists.map(l => l.id === state.activeListId ? { ...l, autoSync: false } : l) });
+    useShopStore.setState({
+        ...(state.sync.recordId ? localListCopy(state) : {}),
+        lists: state.lists.map(l => l.id === state.activeListId
+            ? { ...l, autoSync: false, pendingName: false, pendingEmoji: l.emoji !== '🛒' } : l),
+    });
     state.setSyncState({ connected: false, code: null, recordId: null, msg: '', transport: undefined, lastSync: null });
     state.registerActiveListSync({ code: null, recordId: null });
     localStorage.removeItem('shopListSyncCode');
@@ -136,10 +142,12 @@ export function finishListConnection(
     });
     let items = [...cached.filter(i => i.id.startsWith('local_') && !deleted.has(i.id)), ...remote];
     if (mergeLocal) items = mergeConnectionItems(source.items.filter(i => !source.deletedItemIds.includes(i.id)), items, !copying);
-    if (!sameDestination) useShopStore.setState({ deletedItemIds: [], disabledProducts: [], disabledCategories: [] });
+    if (!sameDestination) useShopStore.setState(mergeLocal && !copying
+        ? { deletedItemIds: [] }
+        : { deletedItemIds: [], disabledProducts: [], disabledCategories: [] });
     state.syncFromRemote({ ...data, categories: data.categories ?? state.categories, items });
     state.setListName(data.listName);
-    state.setSyncState({ connected: true, code, recordId, msg: 'Connected', msgType: 'success' });
+    state.setSyncState({ connected: true, code, recordId, lastSync: null, transport: 'connecting', msg: '', msgType: 'success' });
     state.registerActiveListSync({ code, recordId });
     useShopStore.setState(current => ({ lists: current.lists.map(l => l.id === current.activeListId ? { ...l, autoSync: true } : l) }));
     if (code) {

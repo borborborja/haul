@@ -26,4 +26,16 @@
     <string name="progress">%1$s su %2$s acquistati</string>
     <string name="on_device">Salvato sul telefono · server offline</string>
     <string name="server_unavailable">Server non disponibile</string>
+    <string name="display">Vista elenco</string>
+    <string name="watch_only">Solo sull’orologio</string>
+    <string name="compact">Vista compatta</string>
+    <string name="notes">Mostra note</string>
+    <string name="alphabetical">Ordine A–Z</string>
+    <string name="like_phone">Come sul telefono</string>
+    <string name="at_end">Alla fine</string>
+    <string name="in_place">Al loro posto</string>
+    <string name="hide_bought">Nascondi acquistati</string>
+    <string name="show_bought">Mostra acquistati</string>
+    <string name="reset_display">Ripristina vista</string>
+    <string name="add_on_phone">Aggiungi liste sul telefono</string>
 </resources>

@@ -47,6 +47,29 @@ class CatalogPersistenceTest {
         } finally { context.deleteDatabase(name) }
     }
 
+    @Test fun disconnectRetiresOnlyTheFormerListsPendingChanges() = runBlocking<Unit> {
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        try {
+            val deletes = db.pendingItemDeleteDao()
+            val catalog = db.catalogMutationDao()
+            val other = row.copy(localListId = "list_b")
+            val otherHost = row.copy(origin = "https://other.test")
+            deletes.upsert(PendingItemDeleteEntity("old", "remote_a"))
+            deletes.upsert(PendingItemDeleteEntity("keep", "remote_b"))
+            catalog.upsertAll(listOf(row, other, otherHost))
+
+            db.withTransaction {
+                deletes.clearList("remote_a")
+                catalog.clearList(row.origin, row.localListId)
+            }
+            assertTrue(deletes.forList("remote_a").isEmpty())
+            assertEquals("keep", deletes.forList("remote_b").single().id)
+            assertTrue(catalog.forList(row.origin, row.localListId).isEmpty())
+            assertEquals(other, catalog.forList(other.origin, other.localListId).single())
+            assertEquals(otherHost, catalog.forList(otherHost.origin, otherHost.localListId).single())
+        } finally { db.close() }
+    }
+
     @Test fun failedLocalTransactionDoesNotLeaveAPartialRemoteCreation() = runBlocking<Unit> {
         val name = "catalog-test-${UUID.randomUUID()}.db"
         val db = open(name)

@@ -26,4 +26,16 @@
     <string name="progress">%2$s 件中 %1$s 件購入済み</string>
     <string name="on_device">スマートフォンに保存済み · サーバーがオフラインです</string>
     <string name="server_unavailable">サーバーに接続できません</string>
+    <string name="display">表示設定</string>
+    <string name="watch_only">この時計のみ</string>
+    <string name="compact">コンパクト表示</string>
+    <string name="notes">メモを表示</string>
+    <string name="alphabetical">名前順</string>
+    <string name="like_phone">スマホと同じ</string>
+    <string name="at_end">末尾に移動</string>
+    <string name="in_place">そのまま表示</string>
+    <string name="hide_bought">購入済みを隠す</string>
+    <string name="show_bought">購入済みを表示</string>
+    <string name="reset_display">表示をリセット</string>
+    <string name="add_on_phone">スマホでリストを追加できます</string>
 </resources>

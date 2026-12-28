@@ -1,0 +1,3 @@
+Les llistes locals deixen de mostrar errors de sincronització. A Comparteix pots revisar el compte, el servidor i les dades abans d’activar-la.
+Milloren les invitacions, la còpia d’enllaços i la sincronització de llistes grans.
+A Wear OS, toca Canvia de llista i tria com veure les notes i els comprats. També tens vista compacta i ordre alfabètic.

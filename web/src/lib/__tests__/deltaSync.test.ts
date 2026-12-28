@@ -1,7 +1,7 @@
 import PocketBase from 'pocketbase';
 import { describe, expect, it, vi } from 'vitest';
 import { acknowledgeUpdate, editItem, fromRecord, itemCreateBody, mergeItemRecord, mergeRemoteItems, pendingItemPatch, reconcileCreatedItem, stableItemId } from '../itemSync';
-import { batchSize, canSplitBatch } from '../batch';
+import { batchSize, canSplitBatch, reserveCreates, setLegacyBatches } from '../batch';
 import { listReader } from '../listSync';
 
 vi.mock('../../store/shopStore', () => ({ useShopStore: {} }));
@@ -51,6 +51,52 @@ describe('per-field intent', () => {
         const result = reconcileCreatedItem([temp], id, { ...record, external_id: id, note: 'remote' });
         expect(result.items[0]).toMatchObject({ externalId: id, checked: true, note: 'remote' });
         expect(result.update).toEqual({ checked: true });
+    });
+});
+
+describe('large local uploads', () => {
+    it('paces 313 purchases without blocking their suggestions or a different server', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            const client = {} as PocketBase;
+            const times: number[] = [];
+            const upload = async () => {
+                for (const count of [100, 100, 100, 13]) {
+                    await reserveCreates(client, 'shopping_items', count);
+                    times.push(performance.now());
+                }
+            };
+            const task = upload();
+            await reserveCreates(client, 'list_items', 100);
+            await reserveCreates({} as PocketBase, 'shopping_items', 100);
+            await vi.advanceTimersByTimeAsync(5199);
+            expect(times).toEqual([0]);
+            await vi.advanceTimersByTimeAsync(5201);
+            await task;
+            expect(times).toEqual([0, 5200, 10400, 10400]);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('shares the batch endpoint limit across simultaneous uploads', async () => {
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+        try {
+            const client = {} as PocketBase;
+            const times: number[] = [];
+            const task = Promise.all(['shopping_items', 'list_items', 'shopping_items', 'list_items'].map(async name => {
+                await reserveCreates(client, name, 13);
+                times.push(performance.now());
+            }));
+            await vi.advanceTimersByTimeAsync(1100);
+            await task;
+            expect(times).toEqual([0, 0, 0, 1100]);
+        } finally { vi.useRealTimers(); }
+    });
+
+    it('honours the smaller legacy limit', async () => {
+        const client = {} as PocketBase;
+        setLegacyBatches(client, true);
+        await expect(reserveCreates(client, 'list_items', 21)).rejects.toThrow(RangeError);
+        await expect(reserveCreates(client, 'shopping_items', batchSize(client))).resolves.toBeUndefined();
     });
 });
 

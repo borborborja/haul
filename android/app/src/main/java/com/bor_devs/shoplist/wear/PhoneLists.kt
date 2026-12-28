@@ -49,12 +49,13 @@ internal data class PhoneLists(
                 })
             }
             WatchList(list.id, if (current) name else list.name?.takeIf { it.isNotBlank() } ?: defaultName,
-                list.emoji, list.isLocal, rows)
+                list.emoji, list.deviceOnly, rows)
         }
         val visible = sorted(activeRows.filter { it.inList }.map {
             WItem(it.id, it.name, it.category, it.checked, it.quantity, it.note.take(80))
         })
-        val unavailable = transport == Transport.OFFLINE || transport == Transport.RETRYING || transport == Transport.ERROR
+        val local = !guest && active.deviceOnly
+        val unavailable = !local && (transport == Transport.OFFLINE || transport == Transport.RETRYING || transport == Transport.ERROR)
         // Guest operations use the public endpoint immediately. Members can
         // keep shopping from Room while their server is unreachable.
         val canCheck = if (guest || active.role == "guest") {
@@ -62,7 +63,7 @@ internal data class PhoneLists(
         } else true
         return WearSnapshot(name, visible, activeId, 0, null, canCheck,
             directory = WearDirectory(directory, language.code, inlineBought),
-            waiting = visible.isEmpty() && (unavailable || transport == Transport.CONNECTING),
+            waiting = !local && visible.isEmpty() && (unavailable || transport == Transport.CONNECTING),
             serverUnavailable = unavailable)
     }
 

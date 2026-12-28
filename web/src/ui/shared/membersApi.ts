@@ -17,7 +17,7 @@ export const listMembers = (listId: string) =>
     pb.send<Member[]>(`/api/shoplist/lists/${listId}/members`, { method: 'GET' });
 
 export const addAdmin = (listId: string, email: string) =>
-    pb.send<{ ok?: boolean; noAccount?: boolean }>(`/api/shoplist/lists/${listId}/admins`, { method: 'POST', body: { email } });
+    pb.send<{ invited?: boolean; alreadyMember?: boolean; ok?: boolean; noAccount?: boolean }>(`/api/shoplist/lists/${listId}/admins`, { method: 'POST', body: { email } });
 
 export const fetchAdminLink = (listId: string) =>
     pb.send<{ token: string }>(`/api/shoplist/lists/${listId}/admin-link`, { method: 'POST' });
@@ -29,4 +29,4 @@ export const joinByToken = (token: string) =>
     pb.send<{ listId: string; name: string; role: MemberRole; mode?: string }>(`/api/shoplist/join/${encodeURIComponent(token)}`, { method: 'POST' });
 
 // Server returns avatar URLs relative to the origin.
-export const avatarSrc = (url: string | null | undefined) => (url ? `${window.location.origin}${url}` : '');
+export const avatarSrc = (url: string | null | undefined) => (url ? new URL(url, pb.baseURL).href : '');

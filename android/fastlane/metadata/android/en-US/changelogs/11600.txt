@@ -1,0 +1,3 @@
+Local lists no longer show sync errors. Open Share to review the account, server and data before turning on sync.
+Invitations, link copying and syncing large lists are more reliable.
+On Wear OS, tap Change list to pick a list. Choose compact rows, notes, A–Z order and where to show purchased items.

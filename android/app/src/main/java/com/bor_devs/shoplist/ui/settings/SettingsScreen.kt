@@ -20,15 +20,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Divider
@@ -61,10 +61,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.bor_devs.shoplist.BuildConfig
 import androidx.compose.material3.CircularProgressIndicator
@@ -72,8 +72,14 @@ import androidx.compose.runtime.LaunchedEffect
 import com.bor_devs.shoplist.domain.ThemeMode
 import com.bor_devs.shoplist.ui.MainViewModel
 import com.bor_devs.shoplist.util.AppUpdater
+import com.bor_devs.shoplist.util.isValidServerUrl
 import com.bor_devs.shoplist.util.ReleaseInfo
 import com.bor_devs.shoplist.ui.components.ProductActions
+import com.bor_devs.shoplist.ui.components.SyncStatusButton
+import com.bor_devs.shoplist.ui.components.syncDisplay
+import com.bor_devs.shoplist.ui.i18n.sharingStrings
+import com.bor_devs.shoplist.ui.i18n.LocalAppLang
+import com.bor_devs.shoplist.ui.i18n.actions
 import com.bor_devs.shoplist.ui.components.isProductHidden
 import com.bor_devs.shoplist.ui.i18n.categoryName
 import com.bor_devs.shoplist.ui.i18n.productStrings
@@ -89,10 +95,13 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(vm: MainViewModel, actions: ProductActions, onBack: () -> Unit) {
+fun SettingsScreen(
+    vm: MainViewModel, actions: ProductActions, openAccount: Boolean, onAccountShown: () -> Unit, onBack: () -> Unit,
+) {
     val t = LocalStrings.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val tabs = listOf(t.tabAccount, t.tabCatalog, t.tabOther, t.tabAbout)
+    if (openAccount) LaunchedEffect(Unit) { tab = 0 }
 
     Scaffold(
         topBar = {
@@ -108,7 +117,12 @@ fun SettingsScreen(vm: MainViewModel, actions: ProductActions, onBack: () -> Uni
                     Tab(selected = tab == i, onClick = { tab = i }, text = { Text(title, maxLines = 1) })
                 }
             }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+            val scroll = androidx.compose.runtime.key(tab) { rememberScrollState() }
+            if (openAccount && tab == 0) LaunchedEffect(Unit) {
+                scroll.scrollTo(if (vm.settings.value.serverUrl.isBlank()) 0 else scroll.maxValue)
+                onAccountShown()
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp)) {
                 when (tab) {
                     0 -> AccountTab(vm)
                     1 -> CatalogTab(vm, actions)
@@ -125,77 +139,58 @@ private fun AccountTab(vm: MainViewModel) {
     val t = LocalStrings.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val sync by vm.sync.collectAsState()
+    val display = syncDisplay(vm)
+    val sharing = sharingStrings()
     val settings by vm.settings.collectAsState()
     val enableUsernames by vm.enableUsernames.collectAsState()
     val isGuest by vm.isGuest.collectAsState()
     val listName by vm.listName.collectAsState()
     val registrationOpen by vm.registrationOpen.collectAsState()
+    val expired by vm.sessionExpired.collectAsState()
     val hasServer = settings.serverUrl.isNotBlank()
 
-    var showShare by remember { mutableStateOf(false) }
-    var showMembers by remember { mutableStateOf(false) }
-    var serverUrlInput by remember(settings.serverUrl) { mutableStateOf(settings.serverUrl) }
+    ServerSection(vm, settings.serverUrl)
 
-    Section(t.server) {
-        OutlinedTextField(value = serverUrlInput, onValueChange = { serverUrlInput = it }, label = { Text(t.serverUrl) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { scope.launch { toast(context, if (vm.testServer(serverUrlInput.trim())) "OK" else "Error") } }) { Text(t.testConnection) }
-            Button(onClick = { vm.applyServer(serverUrlInput.trim()); toast(context, "OK") }) { Text(t.save) }
-        }
-        Text(if (settings.serverUrl.isBlank()) t.localMode else settings.serverUrl, style = MaterialTheme.typography.bodySmall)
-    }
-
-    if (hasServer) {
+    Section(t.sync) {
+        Text(listName ?: t.myList, fontWeight = FontWeight.Bold)
         if (isGuest) {
-            // A guest list opened from a share link: read-only / not administered.
-            Section(t.sync) {
-                Text(listName ?: t.myList, fontWeight = FontWeight.Bold)
-                Text(t.guestBanner, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
+            Text(t.guestBanner, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            Section(t.sync) {
-                com.bor_devs.shoplist.ui.components.SyncButton(vm)
-                if (sync.recordId != null) {
-                Text(listName ?: t.myList, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = { showShare = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp)); Text(t.publicLink)
+            if (display.access.local) {
+                Text(sharing.local, color = MaterialTheme.colorScheme.primary)
+                Text(if (hasServer) sharing.localHint else actions(LocalAppLang.current).serverNeeded,
+                    style = MaterialTheme.typography.bodySmall)
+                if (hasServer) Button(onClick = vm::showSync, modifier = Modifier.fillMaxWidth()) {
+                    Text(actions(LocalAppLang.current).syncTitle)
                 }
-                OutlinedButton(onClick = { showMembers = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Filled.People, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.size(8.dp)); Text(t.members)
-                }
-                OutlinedButton(onClick = { vm.disconnect() }) { Text(t.disconnect) }
-                }
+            } else {
+                if (display.access.accessDenied) Text(sharing.accessLost, style = MaterialTheme.typography.bodySmall)
+                SyncStatusButton(display.label, display.state, display.pending, onClick = vm::showSync)
             }
+            SharingActions(vm, settings, display)
+            if (!display.access.local) DisconnectButton(vm, settings, display.access.accessDenied)
         }
     }
 
-    Section(t.tabAccount) {
-        if (hasServer) AvatarRow(vm)
-        if (settings.auth.isLoggedIn) {
-            Text("${t.loggedAs}: ${settings.auth.email ?: ""}")
+    if (hasServer) Section(t.tabAccount) {
+        if (!expired) AvatarRow(vm)
+        if (settings.auth.isLoggedIn && !expired) {
+            Text("${t.loggedAs} · ${settings.auth.email.orEmpty()}")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { scope.launch { val n = vm.recoverLists(); toast(context, "$n") } }) { Text(t.recoverLists) }
                 OutlinedButton(onClick = { vm.logout(true) }) { Text(t.logout) }
             }
         } else {
-            AuthForm(
-                registrationOpen = registrationOpen,
-                onClaim = { e, p -> scope.launch { toast(context, if (vm.claimAccount(e, p)) "OK" else "Error") } },
-                onLogin = { e, p -> scope.launch { toast(context, if (vm.login(e, p)) "OK" else "Error") } },
-            )
+            if (expired) Text(sharing.expired, color = MaterialTheme.colorScheme.error)
+            AuthForm(vm, registrationOpen && !expired, if (expired) settings.auth.email.orEmpty() else "")
         }
-        if (enableUsernames) {
+        if (enableUsernames && !expired) {
             var name by remember { mutableStateOf(settings.auth.username ?: "") }
             OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(t.username) }, modifier = Modifier.fillMaxWidth())
             TextButton(onClick = { vm.setUsername(name.trim()) }) { Text(t.save) }
         }
     }
 
-    if (showShare) ShareLinkDialog(vm, onDismiss = { showShare = false })
-    if (showMembers) MembersDialog(vm, onDismiss = { showMembers = false })
 }
 
 @Composable
@@ -250,7 +245,7 @@ private fun AvatarRow(vm: MainViewModel) {
 }
 
 @Composable
-private fun AvatarCircle(url: String?, color: String?, initial: String, size: androidx.compose.ui.unit.Dp) {
+internal fun AvatarCircle(url: String?, color: String?, initial: String, size: androidx.compose.ui.unit.Dp) {
     if (!url.isNullOrBlank()) {
         coil.compose.AsyncImage(
             model = url, contentDescription = null, contentScale = ContentScale.Crop,
@@ -264,183 +259,86 @@ private fun AvatarCircle(url: String?, color: String?, initial: String, size: an
     }
 }
 
-@Composable
-private fun MembersDialog(vm: MainViewModel, onDismiss: () -> Unit) {
-    val t = LocalStrings.current
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-    var members by remember { mutableStateOf<List<com.bor_devs.shoplist.data.remote.MemberDto>>(emptyList()) }
-    var email by remember { mutableStateOf("") }
-    var msg by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-
-    fun reload() { scope.launch { members = vm.listMembers() } }
-    LaunchedEffect(Unit) { members = vm.listMembers() }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text(t.confirm) } },
-        title = { Text(t.members) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                members.forEach { m ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MemberAvatar(m)
-                        Column(Modifier.weight(1f)) {
-                            Text(m.name.ifBlank { "—" }, fontWeight = FontWeight.Bold)
-                            Text("${roleLabel(t, m.role)} · ${relTime(m.lastActiveAt, t.neverActive)}", style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (m.role != "owner") TextButton(onClick = { scope.launch { vm.removeMember(m.userId); reload() } }) { Text(t.remove) }
-                    }
-                }
-                Divider()
-                Text(t.addAdmin, style = MaterialTheme.typography.labelMedium)
-                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(t.email) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy, onClick = {
-                        busy = true
-                        scope.launch {
-                            val r = vm.addAdmin(email.trim())
-                            msg = when (r) { null -> t.emailNoAccount; true -> t.adminAdded; else -> "Error" }
-                            if (r == true) { email = ""; reload() }
-                            busy = false
-                        }
-                    }) { Text(t.adminByEmail) }
-                    OutlinedButton(onClick = {
-                        scope.launch {
-                            val link = vm.adminLink()
-                            if (link != null) { clipboard.setText(AnnotatedString(link)); toast(context, t.linkCopied) }
-                        }
-                    }) { Text(t.copyAdminLink) }
-                }
-                if (msg.isNotBlank()) Text(msg, style = MaterialTheme.typography.bodySmall)
-            }
-        },
-    )
-}
-
-@Composable
-private fun MemberAvatar(m: com.bor_devs.shoplist.data.remote.MemberDto) {
-    if (m.avatarUrl.isNotBlank()) {
-        coil.compose.AsyncImage(
-            model = m.avatarUrl, contentDescription = null, contentScale = ContentScale.Crop,
-            modifier = Modifier.size(36.dp).clip(CircleShape),
-        )
-    } else {
-        val bg = parseColorOr(m.color, MaterialTheme.colorScheme.primary)
-        Box(Modifier.size(36.dp).clip(CircleShape).background(bg), contentAlignment = Alignment.Center) {
-            Text(m.name.firstOrNull()?.uppercase() ?: "?", color = Color.White, fontWeight = FontWeight.Bold)
-        }
-    }
-}
-
 private val AVATAR_COLORS = listOf("#10B981", "#0EA5E9", "#6366F1", "#EC4899", "#F59E0B", "#EF4444", "#14B8A6", "#8B5CF6")
 
-private fun roleLabel(t: com.bor_devs.shoplist.ui.i18n.Strings, role: String): String = when (role) {
-    "owner" -> t.roleOwner
-    "admin" -> t.roleAdmin
-    else -> t.roleGuest
-}
-
-private fun parseColorOr(hex: String?, fallback: Color): Color =
+internal fun parseColorOr(hex: String?, fallback: Color): Color =
     if (hex.isNullOrBlank()) fallback else runCatching { Color(android.graphics.Color.parseColor(hex)) }.getOrDefault(fallback)
 
-private fun relTime(iso: String, never: String): String {
-    if (iso.isBlank()) return never
-    val norm = iso.trim().replace(" ", "T").let { if (it.endsWith("Z")) it else "${it}Z" }
-    val inst = runCatching { java.time.Instant.parse(norm) }.getOrNull() ?: return never
-    val secs = System.currentTimeMillis() / 1000 - inst.epochSecond
-    return when {
-        secs < 90 -> "·"
-        secs < 3600 -> "${secs / 60}m"
-        secs < 86400 -> "${secs / 3600}h"
-        else -> "${secs / 86400}d"
-    }
-}
-
 @Composable
-private fun ShareLinkDialog(vm: MainViewModel, onDismiss: () -> Unit) {
+private fun ServerSection(vm: MainViewModel, server: String) {
     val t = LocalStrings.current
-    val context = LocalContext.current
+    val sharing = sharingStrings()
     val scope = rememberCoroutineScope()
-    val clipboard = LocalClipboardManager.current
-
-    var mode by remember { mutableStateOf("") }
-    var token by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        vm.getShare()?.let { mode = it.mode; token = it.token }
-    }
-
-    val link = if (token.isNotBlank()) "${vm.serverBaseUrl()}/s/$token" else ""
-
-    fun choose(m: String, rotate: Boolean = false) {
-        busy = true
-        scope.launch {
-            vm.setShare(m, rotate)?.let { mode = it.mode; token = it.token }
-            busy = false
+    var input by rememberSaveable(server) { mutableStateOf(server) }
+    var checking by remember { mutableStateOf(false) }
+    var tested by remember(input) { mutableStateOf<Boolean?>(null) }
+    var confirm by remember(server) { mutableStateOf(false) }
+    val url = input.trim().trimEnd('/')
+    val valid = isValidServerUrl(url)
+    Section(t.server) {
+        OutlinedTextField(
+            value = input, onValueChange = { input = it }, label = { Text(t.serverUrl) },
+            placeholder = { Text(t.serverUrlHint) }, singleLine = true, enabled = !checking,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+            isError = input.isNotBlank() && !valid, modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(enabled = !checking && valid, onClick = {
+                checking = true
+                scope.launch {
+                    try { tested = vm.testServer(url) } finally { checking = false }
+                }
+            }) { Text(t.testConnection) }
+            Button(enabled = !checking && (valid || input.isBlank()) && server != url, onClick = {
+                if (server.isNotBlank()) confirm = true else vm.applyServer(url)
+            }) { Text(t.save) }
+        }
+        if (checking) LinearProgressIndicator(Modifier.fillMaxWidth())
+        else if (tested != null) Text(if (tested == true) t.connectionOk else t.connectionFail,
+            color = if (tested == true) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+        if (server.isBlank() || server != url) {
+            Text(server.ifBlank { t.localMode }, style = MaterialTheme.typography.bodySmall)
         }
     }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = { TextButton(onClick = onDismiss) { Text(t.confirm) } },
-        title = { Text(t.publicLink) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(t.publicLinkSub, style = MaterialTheme.typography.bodySmall)
-                Text(t.chooseAccess, style = MaterialTheme.typography.labelMedium)
-                ShareModeRow(t.shareModeReadL, t.shareModeReadSub, mode == "read", busy) { choose("read") }
-                ShareModeRow(t.shareModeShopL, t.shareModeShopSub, mode == "shop", busy) { choose("shop") }
-                ShareModeRow(t.shareModePlanL, t.shareModePlanSub, mode == "plan", busy) { choose("plan") }
-
-                if (link.isNotBlank() && mode.isNotBlank()) {
-                    Divider()
-                    Text(link, style = MaterialTheme.typography.bodySmall, maxLines = 2)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { clipboard.setText(AnnotatedString(link)); toast(context, t.linkCopied) }) { Text(t.copyLink) }
-                        OutlinedButton(onClick = { shareText(context, t.publicLink, link) }) { Text(t.shareCode) }
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(enabled = !busy, onClick = { choose(mode, rotate = true) }) { Text(t.regenerateLink) }
-                        TextButton(enabled = !busy, onClick = {
-                            busy = true
-                            scope.launch { vm.revokeShare(); mode = ""; token = ""; busy = false }
-                        }) { Text(t.stopSharing) }
-                    }
-                }
-            }
-        },
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false },
+        title = { Text(t.server) },
+        text = { Text(sharing.serverChange + "\n\n" + url.ifBlank { t.localMode }) },
+        confirmButton = { Button(onClick = { confirm = false; vm.applyServer(url) }) { Text(t.save) } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text(t.cancel) } },
     )
 }
 
 @Composable
-private fun ShareModeRow(label: String, sub: String, selected: Boolean, busy: Boolean, onClick: () -> Unit) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = !busy,
-        modifier = Modifier.fillMaxWidth(),
-        colors = if (selected) androidx.compose.material3.ButtonDefaults.buttonColors() else androidx.compose.material3.ButtonDefaults.outlinedButtonColors(),
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(label + if (selected) "  ✓" else "", fontWeight = FontWeight.Bold)
-            Text(sub, style = MaterialTheme.typography.bodySmall)
+private fun AuthForm(vm: MainViewModel, registrationOpen: Boolean, initialEmail: String) {
+    val t = LocalStrings.current
+    val sharing = sharingStrings()
+    val scope = rememberCoroutineScope()
+    var email by remember(initialEmail) { mutableStateOf(initialEmail) }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember(email, password) { mutableStateOf<String?>(null) }
+    val ready = !busy && email.isNotBlank() && password.isNotBlank()
+    fun submit(register: Boolean) {
+        busy = true
+        scope.launch {
+            try {
+                val ok = if (register) vm.claimAccount(email.trim(), password) else vm.login(email.trim(), password)
+                if (!ok) error = if (register) sharing.accountFailed else sharing.signInFailed
+            } finally { busy = false }
         }
     }
-}
-
-@Composable
-private fun AuthForm(registrationOpen: Boolean, onClaim: (String, String) -> Unit, onLogin: (String, String) -> Unit) {
-    val t = LocalStrings.current
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(t.email) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text(t.password) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (registrationOpen) Button(onClick = { if (email.isNotBlank() && password.isNotBlank()) onClaim(email.trim(), password) }) { Text(t.claimAccount) }
-        OutlinedButton(onClick = { if (email.isNotBlank() && password.isNotBlank()) onLogin(email.trim(), password) }) { Text(t.login) }
+    OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text(t.email) },
+        singleLine = true, enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+        modifier = Modifier.fillMaxWidth())
+    OutlinedTextField(value = password, onValueChange = { password = it }, label = { Text(t.password) },
+        singleLine = true, enabled = !busy, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+        visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    Button(onClick = { submit(false) }, enabled = ready, modifier = Modifier.fillMaxWidth()) { Text(t.login) }
+    if (registrationOpen) OutlinedButton(onClick = { submit(true) }, enabled = ready, modifier = Modifier.fillMaxWidth()) {
+        Text(t.claimAccount)
     }
 }
 
@@ -475,7 +373,7 @@ private fun CatalogTab(vm: MainViewModel, actions: ProductActions) {
     }
     Section(t.manageCatalog) {
         Button(onClick = actions.createCategory) { Text(t.newCategory) }
-        TextButton(onClick = {
+        if (lists.firstOrNull { it.id == activeListId }?.deviceOnly == false) TextButton(onClick = {
             retrying = true
             scope.launch {
                 try {

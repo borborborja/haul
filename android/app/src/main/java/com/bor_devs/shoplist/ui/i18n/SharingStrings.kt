@@ -1,0 +1,111 @@
+package com.bor_devs.shoplist.ui.i18n
+
+import androidx.compose.runtime.Composable
+import com.bor_devs.shoplist.domain.Lang
+
+internal data class SharingStrings(
+    val local: String = "Local list",
+    val localHint: String = "Changes stay on this device. Turn on sync to invite people or create a public link.",
+    val newListHint: String = "This list starts on your device. You can turn on sync later in Share.",
+    val activate: String = "Turn on sync",
+    val confirm: String = "Sync “{name}”?",
+    val upload: String = "Haul will save this list, including notes, purchase history and custom catalog, on the server below. You’ll keep a copy on this device.",
+    val privateList: String = "The list starts private. Then you can invite people by email, share a code or create a public link with permissions you choose.",
+    val deviceSession: String = "Guest session. To link this list to your account, sign in first in Settings.",
+    val creating: String = "Creating your list on the server…",
+    val failed: String = "Could not turn on sync. Your list is still on this device. Check the server and try again.",
+    val offline: String = "Connect to the internet to turn on sync. Your list is saved here.",
+    val signIn: String = "Check your account in Settings and try again. Your list is saved here.",
+    val accessLost: String = "This account can’t access the server list. Check your account or keep a local copy to sync separately.",
+    val keepCopy: String = "Keep a local copy",
+    val disconnectTitle: String = "Disconnect “{name}”?",
+    val disconnectHint: String = "This device will keep the current items and stop syncing changes. The server list and its links won’t change. Turning sync back on will create a separate list.",
+    val waitForSync: String = "Sharing will be available when the list finishes syncing.",
+    val ownerOnly: String = "Only the owner can manage the public link.",
+    val actionFailed: String = "Could not complete the request. Check your connection and try again.",
+    val noPermission: String = "Check your account and your permissions for this list.",
+    val invalidEmail: String = "Enter a valid email address.",
+    val invited: String = "Invitation sent. They’ll need to accept it in Haul.",
+    val you: String = "You",
+    val manualCopy: String = "Select the link and copy it.",
+    val alreadyMember: String = "This person is already a member.",
+    val adminHint: String = "Anyone with this link can administer the list.",
+    val serverChange: String = "Changing or removing the server signs you out and disconnects all your lists. Only the data saved on this device will remain here. Your lists on the previous server won’t change.",
+    val signInFailed: String = "Couldn’t sign in. Check your email, password and connection.",
+    val accountFailed: String = "Couldn’t create the account. Check the email and password or sign in to an existing account.",
+    val expired: String = "Your session has expired. Sign in again to sync with this account.",
+)
+
+private val english = SharingStrings()
+private val catalan = SharingStrings(
+    local = "Llista local",
+    localHint = "Els canvis es desen en aquest dispositiu. Activa la sincronització per convidar persones o crear un enllaç públic.",
+    newListHint = "La llista es desarà en aquest dispositiu. Podràs activar la sincronització des de Comparteix.",
+    activate = "Activa la sincronització",
+    confirm = "Vols sincronitzar «{name}»?",
+    upload = "Haul desarà la llista, les notes, l’historial de compra i el catàleg personalitzat al servidor següent. En conservaràs una còpia en aquest dispositiu.",
+    privateList = "La llista serà privada. Després podràs convidar persones per correu, compartir un codi o crear un enllaç públic amb els permisos que triïs.",
+    deviceSession = "Sessió de convidat. Si vols vincular la llista al teu compte, inicia sessió als ajustos abans de sincronitzar-la.",
+    creating = "S’està creant la llista al servidor…",
+    failed = "No s’ha pogut activar la sincronització. La llista continua en aquest dispositiu. Comprova el servidor i torna-ho a provar.",
+    offline = "Connecta’t a internet per activar la sincronització. La llista està desada aquí.",
+    signIn = "Revisa el compte als ajustos i torna-ho a provar. La llista està desada aquí.",
+    accessLost = "Aquest compte no té accés a la llista del servidor. Revisa el compte o conserva’n una còpia local per sincronitzar-la per separat.",
+    keepCopy = "Conserva una còpia local",
+    disconnectTitle = "Vols desconnectar «{name}»?",
+    disconnectHint = "Conservaràs els productes en aquest dispositiu i els canvis es deixaran de sincronitzar. La llista del servidor i els enllaços no canviaran. Si tornes a activar la sincronització, es crearà una llista independent.",
+    waitForSync = "Podràs compartir la llista quan s’acabi de sincronitzar.",
+    ownerOnly = "Només el propietari pot gestionar l’enllaç públic.",
+    actionFailed = "No s’ha pogut completar l’acció. Comprova la connexió i torna-ho a provar.",
+    noPermission = "Revisa el compte i els permisos que tens en aquesta llista.",
+    invalidEmail = "Escriu una adreça electrònica vàlida.",
+    invited = "Invitació enviada. Cal que l’altra persona l’accepti a Haul.",
+    you = "Tu",
+    manualCopy = "Selecciona l’enllaç i copia’l.",
+    alreadyMember = "Aquesta persona ja és membre de la llista.",
+    adminHint = "Qualsevol persona amb aquest enllaç podrà administrar la llista.",
+    serverChange = "Si canvies o treus el servidor, es tancarà la sessió i es desconnectaran totes les llistes. Al dispositiu només hi quedarà el que ja hi tinguis desat. Les llistes del servidor anterior no canviaran.",
+    signInFailed = "No s’ha pogut iniciar la sessió. Revisa el correu, la contrasenya i la connexió.",
+    accountFailed = "No s’ha pogut crear el compte. Revisa el correu i la contrasenya o entra amb un compte existent.",
+    expired = "La sessió ha caducat. Torna a iniciar sessió per sincronitzar amb aquest compte.",
+)
+
+private val spanish = SharingStrings(
+    local = "Lista local",
+    localHint = "Los cambios se guardan en este dispositivo. Activa la sincronización para invitar a personas o crear un enlace público.",
+    newListHint = "La lista se guardará en este dispositivo. Podrás activar la sincronización desde Compartir.",
+    activate = "Activar la sincronización",
+    confirm = "¿Sincronizar «{name}»?",
+    upload = "Haul guardará la lista, las notas, el historial de compra y el catálogo personalizado en el siguiente servidor. Conservarás una copia en este dispositivo.",
+    privateList = "La lista será privada. Después podrás invitar a personas por correo, compartir un código o crear un enlace público con los permisos que elijas.",
+    deviceSession = "Sesión de invitado. Si quieres vincular la lista a tu cuenta, inicia sesión en Ajustes antes de sincronizarla.",
+    creating = "Creando la lista en el servidor…",
+    failed = "No se ha podido activar la sincronización. La lista sigue en este dispositivo. Comprueba el servidor y vuelve a intentarlo.",
+    offline = "Conéctate a internet para activar la sincronización. La lista está guardada aquí.",
+    signIn = "Revisa tu cuenta en Ajustes y vuelve a intentarlo. La lista está guardada aquí.",
+    accessLost = "Esta cuenta no tiene acceso a la lista del servidor. Revisa tu cuenta o conserva una copia local para sincronizarla por separado.",
+    keepCopy = "Conservar una copia local",
+    disconnectTitle = "¿Desconectar «{name}»?",
+    disconnectHint = "Conservarás los productos en este dispositivo y los cambios dejarán de sincronizarse. La lista del servidor y los enlaces no cambiarán. Si vuelves a activar la sincronización, se creará una lista independiente.",
+    waitForSync = "Podrás compartir la lista cuando termine de sincronizarse.",
+    ownerOnly = "Solo el propietario puede gestionar el enlace público.",
+    actionFailed = "No se ha podido completar la acción. Comprueba la conexión y vuelve a intentarlo.",
+    noPermission = "Revisa tu cuenta y los permisos que tienes en esta lista.",
+    invalidEmail = "Escribe un correo electrónico válido.",
+    invited = "Invitación enviada. La otra persona tendrá que aceptarla en Haul.",
+    you = "Tú",
+    manualCopy = "Selecciona el enlace y cópialo.",
+    alreadyMember = "Esta persona ya es miembro de la lista.",
+    adminHint = "Cualquier persona con este enlace podrá administrar la lista.",
+    serverChange = "Si cambias o quitas el servidor, se cerrará la sesión y se desconectarán todas las listas. Solo conservarás los datos ya guardados en este dispositivo. Las listas del servidor anterior no cambiarán.",
+    signInFailed = "No se ha podido iniciar sesión. Revisa el correo, la contraseña y la conexión.",
+    accountFailed = "No se ha podido crear la cuenta. Revisa el correo y la contraseña o inicia sesión con una cuenta existente.",
+    expired = "La sesión ha caducado. Vuelve a iniciar sesión para sincronizar con esta cuenta.",
+)
+
+@Composable
+internal fun sharingStrings() = when (LocalAppLang.current) {
+    Lang.CA -> catalan
+    Lang.ES -> spanish
+    else -> english
+}

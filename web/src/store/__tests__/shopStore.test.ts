@@ -22,6 +22,29 @@ beforeEach(() => {
 });
 
 describe('offline and multi-list item writes', () => {
+    it('never restores a stale binding on a local list, including in an inactive server workspace', () => {
+        const state = useShopStore.getInitialState();
+        const local = { ...state.lists[0], recordId: 'old', isLocal: true };
+        const saved = { ...state, lists: [local], items: [item],
+            sync: { ...state.sync, recordId: 'old', code: 'OLD', owner: true, connected: true, lastSync: 42 } };
+        const restore = useShopStore.persist.getOptions().merge!;
+        const restored = restore({ ...saved, serverWorkspaces: { 'https://other.example': saved } }, state);
+        for (const workspace of [restored, restored.serverWorkspaces['https://other.example']]) {
+            expect(workspace.sync).toMatchObject({ recordId: null, code: null, lastSync: null, owner: false, connected: false });
+            expect(workspace.lists[0]).toMatchObject({ recordId: null, isLocal: true, autoSync: false });
+            expect(workspace.items).toEqual([item]);
+        }
+    });
+    it('restores legacy invitations and memberships without mistaking them for local lists', () => {
+        const state = useShopStore.getInitialState();
+        const restore = useShopStore.persist.getOptions().merge!;
+        const legacy = { ...state.lists[0], code: 'ABCDEF1234', recordId: null };
+        const member = { ...state.lists[0], code: null, recordId: 'member', isLocal: false };
+        for (const list of [legacy, member]) {
+            const restored = restore({ lists: [list] }, state);
+            expect(restored.sync).toMatchObject({ code: list.code, recordId: list.recordId, connected: false, owner: false });
+        }
+    });
     it('queues updates to existing server items while disconnected and marks them dirty', () => {
         useShopStore.setState({ items: [item], sync: { ...useShopStore.getState().sync, recordId: 'list_one' } });
         useShopStore.getState().toggleCheck(item.id);

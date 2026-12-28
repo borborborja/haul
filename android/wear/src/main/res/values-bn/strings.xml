@@ -26,4 +26,16 @@
     <string name="progress">%2$sটির মধ্যে %1$sটি কেনা হয়েছে</string>
     <string name="on_device">ফোনে সংরক্ষিত · সার্ভার অফলাইন</string>
     <string name="server_unavailable">সার্ভার পাওয়া যাচ্ছে না</string>
+    <string name="display">তালিকার ধরন</string>
+    <string name="watch_only">শুধু এই ঘড়িতে</string>
+    <string name="compact">সংক্ষিপ্ত ভিউ</string>
+    <string name="notes">নোট দেখান</string>
+    <string name="alphabetical">নাম অনুযায়ী</string>
+    <string name="like_phone">ফোনের মতো</string>
+    <string name="at_end">শেষে</string>
+    <string name="in_place">একই জায়গায়</string>
+    <string name="hide_bought">কেনা পণ্য লুকান</string>
+    <string name="show_bought">কেনা পণ্য দেখান</string>
+    <string name="reset_display">ভিউ রিসেট করুন</string>
+    <string name="add_on_phone">ফোনে আরও তালিকা যোগ করুন</string>
 </resources>

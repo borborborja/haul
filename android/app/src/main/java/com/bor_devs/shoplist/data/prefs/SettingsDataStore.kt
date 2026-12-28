@@ -147,6 +147,13 @@ class SettingsDataStore @Inject constructor(
         if (recordId == null) it.remove(Keys.SYNC_RECORD_ID) else it[Keys.SYNC_RECORD_ID] = recordId
     }
 
+    /** Commit both copies of the active binding together, including on disconnect. */
+    suspend fun setListBinding(lists: List<SavedList>, active: SavedList) = edit {
+        it[Keys.LISTS] = json.encodeToString(lists.map { list -> if (list.id == active.id) active else list })
+        if (active.code == null) it.remove(Keys.SYNC_CODE) else it[Keys.SYNC_CODE] = active.code
+        if (active.recordId == null) it.remove(Keys.SYNC_RECORD_ID) else it[Keys.SYNC_RECORD_ID] = active.recordId
+    }
+
     suspend fun setSyncHistory(history: List<SyncHistoryItem>) = edit {
         it[Keys.SYNC_HISTORY] = json.encodeToString(history)
     }
@@ -171,6 +178,26 @@ class SettingsDataStore @Inject constructor(
     suspend fun clearAuth() = edit {
         it.remove(Keys.AUTH_TOKEN)
         it.remove(Keys.AUTH_MODEL)
+    }
+
+    /** A server change must not leave the previous account attached to a local copy. */
+    suspend fun detachServer(
+        lists: List<SavedList>,
+        caches: Map<String, List<CachedItem>>,
+        extras: Map<String, CachedListExtras>,
+    ) = edit {
+        it.remove(Keys.AUTH_TOKEN)
+        it.remove(Keys.AUTH_MODEL)
+        it.remove(Keys.SYNC_CODE)
+        it.remove(Keys.SYNC_RECORD_ID)
+        it.remove(Keys.SYNC_HISTORY)
+        it.remove(Keys.SERVER_URL)
+        it[Keys.LISTS] = json.encodeToString(lists.map { list ->
+            list.copy(code = null, recordId = null, isLocal = true, role = "owner",
+                autoSync = false, pendingEmoji = false, pendingName = false)
+        })
+        it[Keys.LIST_CACHES] = json.encodeToString(caches)
+        it[Keys.LIST_EXTRAS] = json.encodeToString(extras)
     }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
@@ -211,7 +238,13 @@ data class Settings(
     val listExtras: Map<String, CachedListExtras> = emptyMap(),
     val quantityCapabilities: Map<String, Boolean> = emptyMap(),
     val catalogSnapshots: Map<String, List<Category>> = emptyMap(),
-)
+) {
+    val activeList get() = lists.firstOrNull { it.id == activeListId }
+    val listScope get() = ListScope(serverUrl, auth.userId, activeListId, activeList?.recordId)
+}
+
+/** Snapshot at the point where a user chooses to upload or manage a list. */
+data class ListScope(val server: String, val userId: String?, val listId: String, val recordId: String?)
 
 /** The active list's extras live in Room; inactive lists retain their own copy. */
 @kotlinx.serialization.Serializable

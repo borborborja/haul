@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import { pb, ensureGuestSession } from '../lib/pocketbase';
+import { localId } from '../lib/localId';
 import { useShopStore } from '../store/shopStore';
+import { startsOnServer } from './useAutoSync';
 
 // Keep the local multi-list set in sync with the account's server memberships,
 // automatically — so the same account always shows the same lists on every
@@ -40,12 +42,11 @@ export function useAccountLists() {
                 const known = new Set(st.lists.filter((l) => l.recordId).map((l) => l.recordId as string));
                 const additions = server
                     .filter((l) => !known.has(l.recordId))
-                    .map((l) => ({ id: `list_${l.recordId}`, name: l.name, emoji: l.emoji, code: null, recordId: l.recordId, isLocal: false }));
+                    .map((l) => ({ id: `list_${localId()}`, name: l.name, emoji: l.emoji, code: null, recordId: l.recordId, isLocal: false }));
                 if (additions.length) useShopStore.setState({ lists: [...st.lists, ...additions] });
 
                 // If sitting on the pristine empty default, jump to a real list.
-                const active = useShopStore.getState().lists.find((l) => l.id === st.activeListId);
-                const activeTrivial = active && !active.recordId && st.items.length === 0 && !st.listName;
+                const activeTrivial = startsOnServer(st) && st.items.length === 0 && !st.listName;
                 if (activeTrivial) {
                     const target = useShopStore.getState().lists.find((l) => l.recordId);
                     if (target) useShopStore.getState().switchList(target.id);

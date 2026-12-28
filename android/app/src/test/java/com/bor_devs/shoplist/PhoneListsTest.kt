@@ -78,6 +78,16 @@ class PhoneListsTest {
         assertTrue(config.snapshot(null, emptyList(), false, "", Transport.CONNECTING).waiting)
     }
 
+    @Test fun localRowsNeverWaitForThePreviousListsServer() {
+        val local = config.copy(activeId = "b")
+        for (transport in Transport.entries) {
+            val snap = local.snapshot(null, emptyList(), false, "", transport)
+            assertTrue(snap.lists.first { it.id == "b" }.local)
+            assertTrue(snap.canCheck)
+            assertFalse(snap.serverUnavailable || snap.waiting)
+        }
+    }
+
     @Test fun phoneDisconnectionAndServerDisconnectionAreDifferent() {
         for (transport in listOf(Transport.OFFLINE, Transport.RETRYING, Transport.ERROR)) {
             val member = config.snapshot(null, rows, false, "", transport)

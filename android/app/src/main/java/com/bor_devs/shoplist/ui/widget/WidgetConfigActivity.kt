@@ -68,7 +68,7 @@ class WidgetConfigActivity : ComponentActivity() {
                         )
                         ChoiceCard("🟢 Lista activa", "Sigue la lista que uses en la app") { pick(appWidgetId, WidgetPrefs.ACTIVE) }
                         snap?.lists?.forEach { l ->
-                            ChoiceCard("${l.emoji} ${l.name ?: "Lista"}", if (l.isLocal) "Local" else "Sincronizada") { pick(appWidgetId, l.id) }
+                            ChoiceCard("${l.emoji} ${l.name ?: "Lista"}", if (l.deviceOnly) "Local" else "Sincronizada") { pick(appWidgetId, l.id) }
                         }
                     }
                 }

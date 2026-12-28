@@ -31,13 +31,14 @@ import com.bor_devs.shoplist.ui.wizard.ServerWizardScreen
 @Composable
 fun AppRoot(vm: MainViewModel) {
     val settings by vm.settings.collectAsState()
-    val pendingCode by vm.pendingJoinCode.collectAsState()
+    val request by vm.syncRequest.collectAsState()
     val requireAccount by vm.requireAccount.collectAsState()
     val registrationOpen by vm.registrationOpen.collectAsState()
 
     val activeListId by vm.activeListId.collectAsState()
     val savedScreens = rememberSaveableStateHolder()
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var openAccount by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showSettings) { showSettings = false }
     val appLang = settings.appLang?.let { com.bor_devs.shoplist.domain.Lang.from(it) } ?: systemLang()
     ShoppingListTheme(themeMode = settings.theme) {
@@ -57,7 +58,9 @@ fun AppRoot(vm: MainViewModel) {
                             !settings.wizardDone -> ServerWizardScreen(vm) {}
                             needsAccount -> AuthGateScreen(vm, registrationOpen)
                             showSettings -> savedScreens.SaveableStateProvider("settings") {
-                                SettingsScreen(vm, productActions) { showSettings = false }
+                                SettingsScreen(vm, productActions, openAccount, onAccountShown = { openAccount = false }) {
+                                    showSettings = false
+                                }
                             }
                             else -> savedScreens.SaveableStateProvider("main:${settings.serverUrl}:${settings.auth.userId.orEmpty()}:$activeListId") {
                                 MainScreen(vm, productActions) { showSettings = true }
@@ -66,8 +69,11 @@ fun AppRoot(vm: MainViewModel) {
                     }
                 }
             }
-            if (pendingCode != null && settings.wizardDone && (!requireAccount || settings.auth.isLoggedIn || settings.serverUrl.isBlank())) {
-                SyncSheet(vm, pendingCode.orEmpty(), onSettings = { showSettings = true }, onDismiss = vm::consumePendingCode)
+            if (request != null && settings.wizardDone && (!requireAccount || settings.auth.isLoggedIn || settings.serverUrl.isBlank())) {
+                SyncSheet(vm, request?.joinCode, onSettings = {
+                    openAccount = true
+                    showSettings = true
+                }, onDismiss = vm::dismissSync)
             }
         }
     }

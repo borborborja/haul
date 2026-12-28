@@ -1,4 +1,4 @@
-import { batchSize, canSplitBatch, setLegacyBatches } from './batch';
+import { batchSize, canSplitBatch, reserveCreates, setLegacyBatches } from './batch';
 import type PocketBase from 'pocketbase';
 import type { RecordModel } from 'pocketbase';
 import { type CatalogCollection } from './catalogSync';
@@ -125,7 +125,12 @@ export async function pushPendingItems(id: string, isCurrent: () => boolean) {
     try {
         const size = batchSize(client);
         for (let offset = 0; offset < creates.length && isCurrent(); offset += size) {
-            const group = creates.slice(offset, offset + size);
+            const planned = creates.slice(offset, offset + size);
+            await reserveCreates(client, 'shopping_items', planned.length);
+            if (!isCurrent() || !navigator.onLine) return;
+            // The user can keep shopping while a large list is being uploaded.
+            const latest = new Map(useShopStore.getState().items.map(item => [item.id, item]));
+            const group = planned.map(item => latest.get(item.id)).filter((item): item is ShopItem => !!item);
             if (group.length > 1) {
                 try {
                     const batch = client.createBatch();

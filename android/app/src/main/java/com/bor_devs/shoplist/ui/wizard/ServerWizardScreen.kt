@@ -50,7 +50,7 @@ import androidx.compose.ui.unit.sp
 import com.bor_devs.shoplist.ui.MainViewModel
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
 import kotlinx.coroutines.launch
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.bor_devs.shoplist.util.isValidServerUrl
 
 private enum class TestState { IDLE, TESTING, OK, FAIL }
 
@@ -123,7 +123,7 @@ fun ServerWizardScreen(vm: MainViewModel, onDone: () -> Unit) {
         Spacer(Modifier.height(28.dp))
         Button(
             onClick = { vm.applyServer(url.trim()); onDone() },
-            enabled = url.trim().toHttpUrlOrNull()?.let { it.username.isEmpty() && it.password.isEmpty() && it.query == null && it.fragment == null } == true,
+            enabled = isValidServerUrl(url),
             shape = RoundedCornerShape(16.dp),
             colors = ButtonDefaults.buttonColors(containerColor = Mint, contentColor = MintInk),
             modifier = Modifier.fillMaxWidth().height(54.dp),
@@ -141,6 +141,7 @@ fun ServerWizardScreen(vm: MainViewModel, onDone: () -> Unit) {
             },
             shape = RoundedCornerShape(16.dp),
             modifier = Modifier.fillMaxWidth().height(50.dp),
+            enabled = state != TestState.TESTING && isValidServerUrl(url),
         ) { Text(t.testConnection) }
 
         Spacer(Modifier.height(10.dp))

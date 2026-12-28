@@ -14,7 +14,7 @@ SourceCode: https://github.com/borborborja/haul
 IssueTracker: https://github.com/borborborja/haul/issues
 Changelog: https://github.com/borborborja/haul/releases
 
-AutoName: ShoppingList
+AutoName: Haul
 Summary: Collaborative shopping list with offline-first sync
 
 Description: |
@@ -23,17 +23,20 @@ Description: |
     with anyone you want — using your own self-hosted PocketBase server,
     or a fully local mode with no server at all.
 
-    On a paired Wear OS watch, switch between lists from your phone,
-    see quantities and mark purchases. The companion uses the Google Play
+    New lists stay on your phone until you confirm sync. Review the
+    server and account, then invite people or create a public link.
+
+    On a paired Wear OS watch, switch lists, mark purchases and adjust
+    the layout, notes and order. The companion uses the Google Play
     services Data Layer. Your server and account stay on the phone.
 
 RepoType: git
 Repo: https://github.com/borborborja/haul.git
 
 Builds:
-  - versionName: 1.15.0
-    versionCode: 11500
-    commit: v1.15.0
+  - versionName: 1.16.0
+    versionCode: 11600
+    commit: v1.16.0
     subdir: android
     gradle:
       - yes
@@ -43,5 +46,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 1.15.0
-CurrentVersionCode: 11500
+CurrentVersion: 1.16.0
+CurrentVersionCode: 11600

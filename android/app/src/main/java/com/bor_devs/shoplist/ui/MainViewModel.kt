@@ -3,6 +3,7 @@ package com.bor_devs.shoplist.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.bor_devs.shoplist.data.prefs.Settings
+import com.bor_devs.shoplist.data.prefs.ListScope
 import com.bor_devs.shoplist.data.prefs.SettingsDataStore
 import com.bor_devs.shoplist.data.repo.ShopRepository
 import com.bor_devs.shoplist.domain.AppMode
@@ -56,6 +57,7 @@ class MainViewModel @Inject constructor(
     val refreshing = repo.refreshing
     val activeUsers = repo.activeUsers
     val isGuest = repo.isGuest
+    val sessionExpired = repo.sessionExpired
     val shareMode = repo.shareMode
     val quantitySupported = repo.quantitySupported
     val catalogSyncError = repo.catalogSyncError
@@ -68,10 +70,12 @@ class MainViewModel @Inject constructor(
     val registrationOpen = repo.registrationOpen
     val hasServer: Boolean get() = repo.hasServer
 
-    /** A sync code received from a deep link, surfaced to open the join flow. */
-    val pendingJoinCode = MutableStateFlow<String?>(null)
+    /** A null code opens sharing for this list. An empty code opens the join form. */
+    data class SyncRequest(val joinCode: String? = null)
+    val syncRequest = MutableStateFlow<SyncRequest?>(null)
     val suggestedServer = MutableStateFlow<String?>(null)
-    fun showSync() { pendingJoinCode.value = "" }
+    fun showSync() { syncRequest.value = SyncRequest() }
+    fun showJoin() { syncRequest.value = SyncRequest("") }
 
     init {
         viewModelScope.launch {
@@ -104,15 +108,15 @@ class MainViewModel @Inject constructor(
                 return@launch
             }
             com.bor_devs.shoplist.util.parseSyncCode(uriString)?.let { code ->
-                pendingJoinCode.value = when {
+                syncRequest.value = SyncRequest(when {
                     server != null -> com.bor_devs.shoplist.util.joinLink(server, code)
                     uriString?.startsWith("http", true) == true -> uriString
                     else -> code
-                }
+                })
             }
         }
     }
-    fun consumePendingCode() { pendingJoinCode.value = null }
+    fun dismissSync() { syncRequest.value = null }
     fun onShareLink(token: String) = repo.openSharedLink(token)
 
     // ---- Item actions ----
@@ -170,7 +174,7 @@ class MainViewModel @Inject constructor(
     suspend fun testServer(url: String) = repo.testServer(url)
     fun applyServer(url: String) = launch { repo.applyServer(url) }
     fun useLocalMode() = launch { repo.useLocalMode() }
-    fun createList(name: String) = repo.createList(name)
+    fun activateSync(target: ListScope) = repo.activateSync(target)
 
     // ---- Multi-list ("Les meves llistes") ----
     fun createLocalList(name: String, emoji: String = "🛒") = repo.createLocalList(name, emoji)
@@ -180,20 +184,19 @@ class MainViewModel @Inject constructor(
 
     suspend fun joinByCode(code: String) = repo.joinByCode(code)
     fun rotateCode() = repo.rotateCode()
-    fun disconnect() = repo.disconnect()
+    fun disconnect(target: ListScope) = repo.disconnect(target)
 
     // ---- Public link sharing ----
     fun serverBaseUrl() = repo.serverBaseUrl()
-    suspend fun getShare() = repo.getShare()
-    suspend fun setShare(mode: String, rotate: Boolean = false) = repo.setShare(mode, rotate)
-    suspend fun revokeShare() = repo.revokeShare()
+    suspend fun getShare(target: ListScope) = repo.getShare(target)
+    suspend fun setShare(target: ListScope, mode: String, rotate: Boolean = false) = repo.setShare(target, mode, rotate)
+    suspend fun revokeShare(target: ListScope) = repo.revokeShare(target)
 
     // ---- Members / admins / avatar ----
-    /** true = added, null = no account with that email, false = error. */
-    suspend fun addAdmin(email: String): Boolean? = repo.addAdmin(email)
-    suspend fun adminLink(): String? = repo.adminLink()
-    suspend fun listMembers() = repo.listMembers()
-    suspend fun removeMember(userId: String) = repo.removeMember(userId)
+    suspend fun addAdmin(target: ListScope, email: String) = repo.addAdmin(target, email)
+    suspend fun adminLink(target: ListScope) = repo.adminLink(target)
+    suspend fun listMembers(target: ListScope) = repo.listMembers(target)
+    suspend fun removeMember(target: ListScope, userId: String) = repo.removeMember(target, userId)
     val invites = repo.invites
     fun acceptInvite(id: String) = repo.acceptInvite(id)
     fun declineInvite(id: String) = repo.declineInvite(id)

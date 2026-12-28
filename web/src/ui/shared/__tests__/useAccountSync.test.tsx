@@ -23,12 +23,23 @@ describe('promoting a local list to a shared list', () => {
         expect(mocks.finish).toHaveBeenCalled();
         expect(mocks.bind.mock.invocationCallOrder[0]).toBeLessThan(mocks.finish.mock.invocationCallOrder[0]);
     });
-    it('does not move a previous remote list customizations into a new shared list', async () => {
+    it('refuses to create a second server copy of an already linked list', async () => {
         useShopStore.setState({ sync: { ...useShopStore.getState().sync, recordId: 'previous_remote' } });
         const { result } = renderHook(useAccountSync);
         await act(() => result.current.createShared());
+        expect(mocks.send).not.toHaveBeenCalled();
         expect(mocks.bind).not.toHaveBeenCalled();
-        expect(mocks.finish).toHaveBeenCalled();
+        expect(mocks.finish).not.toHaveBeenCalled();
+    });
+    it('coalesces repeated activation taps and keeps a failed list local', async () => {
+        mocks.send.mockRejectedValueOnce(new Error('offline'));
+        const { result } = renderHook(useAccountSync);
+        await act(async () => { await Promise.all([result.current.createShared(), result.current.createShared()]); });
+        expect(mocks.send).toHaveBeenCalledTimes(1);
+        expect(mocks.bind).not.toHaveBeenCalled();
+        expect(mocks.finish).not.toHaveBeenCalled();
+        expect(result.current.error).toContain('La llista continua en aquest dispositiu');
+        expect(result.current.busy).toBe(false);
     });
     it('ignores a delayed create response after changing the active list', async () => {
         let resolve!: (record: { id: string; inviteCode: string }) => void;
