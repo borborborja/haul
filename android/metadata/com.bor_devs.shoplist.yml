@@ -26,6 +26,10 @@ Description: |
     New lists stay on your phone until you confirm sync. Review the
     server and account, then invite people or create a public link.
 
+    Check off items or undo a purchase directly from an Android widget
+    or a Wear OS tile. Hide the names of people who added products in
+    View options. Purchase credits remain visible.
+
     On a paired Wear OS watch, switch lists, mark purchases and adjust
     the layout, notes and order. The companion uses the Google Play
     services Data Layer. Your server and account stay on the phone.
@@ -34,9 +38,9 @@ RepoType: git
 Repo: https://github.com/borborborja/haul.git
 
 Builds:
-  - versionName: 1.16.0
-    versionCode: 11600
-    commit: v1.16.0
+  - versionName: 1.17.0
+    versionCode: 11700
+    commit: v1.17.0
     subdir: android
     gradle:
       - yes
@@ -46,5 +50,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 1.16.0
-CurrentVersionCode: 11600
+CurrentVersion: 1.17.0
+CurrentVersionCode: 11700

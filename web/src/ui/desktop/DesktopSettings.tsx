@@ -3,6 +3,7 @@ import { ChevronLeft, Download, Upload, RotateCcw, Trash2 } from 'lucide-react';
 import SharingSettings from '../shared/SharingActions';
 import AvatarPicker from '../shared/AvatarPicker';
 import { useShopStore } from '../../store/shopStore';
+import { useProductLabels } from '../shared/attribution';
 import { useHaulModel } from '../shared/model';
 import { useProductFlow } from '../shared/productFlowContext';
 import CatalogManagement from '../shared/CatalogManagement';
@@ -21,6 +22,7 @@ const inputStyle: React.CSSProperties = { width: '100%', boxSizing: 'border-box'
 
 export default function DesktopSettings({ onClose }: { onClose: () => void }) {
     const m = useHaulModel();
+    const { showAddedBy, setShowAddedBy } = useProductLabels();
     const t = m.t;
     const {
         lang, setLang, langManual, setLangManual, auth, showCompletedInline, autoClearEnabled, notifyOnAdd, notifyOnCheck,
@@ -47,7 +49,7 @@ export default function DesktopSettings({ onClose }: { onClose: () => void }) {
         </div>
     );
     const ToggleRow = ({ label, on, onClick, first }: { label: string; on: boolean; onClick: () => void; first?: boolean }) => (
-        <button onClick={onClick} style={{ width: '100%', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer', padding: first ? '0 0 14px' : '14px 0 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: first ? '1px solid var(--line)' : 'none' }}>
+        <button onClick={onClick} aria-pressed={on} style={{ width: '100%', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer', padding: first ? '0 0 14px' : '14px 0 0', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: first ? '1px solid var(--line)' : 'none' }}>
             <span style={{ fontSize: 14.5, color: 'var(--text)', fontWeight: 500 }}>{label}</span><Toggle on={on} />
         </button>
     );
@@ -129,6 +131,7 @@ export default function DesktopSettings({ onClose }: { onClose: () => void }) {
                         <div style={card}>
                             <div style={{ ...mono, marginBottom: 14 }}>{t.viewOptions}</div>
                             <ToggleRow label={t.completedInline} on={showCompletedInline} onClick={() => setShowCompletedInline(!showCompletedInline)} first />
+                            <ToggleRow label={t.showAddedBy} on={showAddedBy} onClick={() => setShowAddedBy(!showAddedBy)} />
                             <ToggleRow label={t.autocleanItems} on={autoClearEnabled} onClick={() => setAutoClearEnabled(!autoClearEnabled)} />
                         </div>
                         <div style={card}>

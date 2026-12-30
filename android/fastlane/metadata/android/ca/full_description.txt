@@ -4,6 +4,8 @@ Amb Haul pots preparar la compra a casa i marcar els productes a la botiga, fins
 * Tria la vista de llista, compacta o de graella. Ordena els productes per categoria o alfabèticament.
 * Les llistes noves comencen en local. A Comparteix pots revisar el compte, el servidor i les dades abans d’activar la sincronització.
 * La llista sincronitzada és privada fins que la comparteixis. Convida persones a Haul, envia un codi o crea un enllaç públic amb els permisos que triïs.
+* A Opcions de vista, pots amagar qui ha afegit els productes i continuar veient qui els ha comprat.
+* Marca productes i desfés compres sense obrir l’app amb els ginys d’Android i la fitxa de Wear OS.
 * A Wear OS, Canvia de llista obre la llista triada als dos dispositius. Pots configurar la vista compacta, les notes, l’ordre i la posició dels comprats al rellotge.
 
 <b>Privacitat</b>

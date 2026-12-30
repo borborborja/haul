@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · Courses</string>
+    <string name="widget_list_name">Haul · Liste</string>
+    <string name="widget_progress_name">Haul · Progression</string>
+    <string name="widget_shop_description">Cochez les produits à acheter ou remettez les achats dans la liste.</string>
+    <string name="widget_list_description">Faites défiler la liste pour cocher ou décocher des produits.</string>
+    <string name="widget_progress_description">Touchez la progression des courses pour ouvrir la liste.</string>
+    <string name="widget_config">Quelle liste afficher dans le widget ?</string>
+    <string name="widget_follow">Liste active</string>
+    <string name="widget_follow_hint">Suivre la liste utilisée sur le téléphone.</string>
+    <string name="widget_pinned_hint">Ou épingler une liste</string>
+    <string name="widget_local">Locale</string>
+    <string name="widget_synced">Synchronisée</string>
+    <string name="widget_lists">Changer de liste</string>
+    <string name="widget_lists_hint">Change aussi la liste sur le téléphone</string>
+    <string name="widget_activate">Activer sur le téléphone</string>
+    <string name="widget_refresh">Actualiser</string>
+    <string name="widget_unavailable">Cette liste a été supprimée.</string>
+    <string name="widget_empty">La liste est vide</string>
+    <string name="widget_read_only">Lecture seule</string>
+    <string name="widget_waiting">Chargement…</string>
+    <string name="widget_offline">Hors ligne</string>
+    <string name="widget_pending">À acheter</string>
+    <string name="widget_bought">Achats</string>
+    <string name="widget_check">Marquer comme acheté</string>
+    <string name="widget_undo">Remettre sur la liste</string>
+    <string name="widget_done">Tout est acheté</string>
+    <string name="widget_back">Retour</string>
+    <string name="widget_next">Suivant</string>
+    <string name="widget_previous">Précédent</string>
+    <string name="widget_open">Ouvrir Haul</string>
+    <string name="widget_example_list">Courses</string>
+    <string name="widget_example_fruit">Pommes</string>
+    <string name="widget_example_milk">Lait</string>
+</resources>

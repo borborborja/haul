@@ -38,4 +38,8 @@
     <string name="show_bought">구매한 항목 표시</string>
     <string name="reset_display">보기 초기화</string>
     <string name="add_on_phone">휴대전화에서 목록을 추가하세요</string>
+    <string name="tile_name">Haul · 쇼핑 목록</string>
+    <string name="tile_previous">이전 페이지</string>
+    <string name="tile_next">다음 페이지</string>
+    <string name="tile_switch">휴대전화도 변경</string>
 </resources>

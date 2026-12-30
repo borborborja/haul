@@ -2,6 +2,9 @@ package com.bor_devs.shoplist.ui.widget
 
 import android.appwidget.AppWidgetManager
 import android.content.Intent
+import com.bor_devs.shoplist.R
+import com.bor_devs.shoplist.ui.i18n.stringsFor
+import com.bor_devs.shoplist.ui.i18n.effectiveLanguage
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +51,8 @@ class WidgetConfigActivity : ComponentActivity() {
         ) ?: AppWidgetManager.INVALID_APPWIDGET_ID
         // Pressing back without choosing leaves the widget un-added.
         setResult(RESULT_CANCELED)
+        val provider = AppWidgetManager.getInstance(this).getAppWidgetInfo(appWidgetId)?.provider
+        if (provider?.packageName != packageName) { finish(); return }
 
         setContent {
             var snap by remember { mutableStateOf<Settings?>(null) }
@@ -54,21 +60,33 @@ class WidgetConfigActivity : ComponentActivity() {
 
             ShoppingListTheme(themeMode = snap?.theme ?: ThemeMode.LIGHT) {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+                    val settings = snap ?: return@Surface
+                    val lang = settings.effectiveLanguage(this@WidgetConfigActivity)
+                    val strings = widgetResources(lang.code)
+                    Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp)) {
                         Text(
                             "Haul",
                             style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
                         )
                         Text(
-                            "Elige la lista para este widget",
+                            strings.getString(R.string.widget_config),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(top = 2.dp, bottom = 16.dp),
                         )
-                        ChoiceCard("🟢 Lista activa", "Sigue la lista que uses en la app") { pick(appWidgetId, WidgetPrefs.ACTIVE) }
-                        snap?.lists?.forEach { l ->
-                            ChoiceCard("${l.emoji} ${l.name ?: "Lista"}", if (l.deviceOnly) "Local" else "Sincronizada") { pick(appWidgetId, l.id) }
+                        ChoiceCard(strings.getString(R.string.widget_follow), strings.getString(R.string.widget_follow_hint)) {
+                            pick(appWidgetId, WidgetPrefs.ACTIVE)
+                        }
+                        if (settings.lists.isNotEmpty()) {
+                            Text(strings.getString(R.string.widget_pinned_hint), style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.padding(vertical = 12.dp))
+                        }
+                        settings.lists.forEach { list ->
+                            val name = list.name?.takeIf { it.isNotBlank() } ?: stringsFor(lang).myList
+                            ChoiceCard("${list.emoji} $name", strings.getString(
+                                if (list.deviceOnly) R.string.widget_local else R.string.widget_synced,
+                            )) { pick(appWidgetId, list.id) }
                         }
                     }
                 }
@@ -97,7 +115,7 @@ private fun ChoiceCard(title: String, subtitle: String, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.Bold)
                 Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }

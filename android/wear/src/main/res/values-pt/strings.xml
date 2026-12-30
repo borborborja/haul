@@ -38,4 +38,8 @@
     <string name="show_bought">Ver comprados</string>
     <string name="reset_display">Repor vista</string>
     <string name="add_on_phone">Adicione listas no telefone</string>
+    <string name="tile_name">Haul · Compras</string>
+    <string name="tile_previous">Página anterior</string>
+    <string name="tile_next">Página seguinte</string>
+    <string name="tile_switch">Também no celular</string>
 </resources>

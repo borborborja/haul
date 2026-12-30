@@ -22,7 +22,13 @@ class WidgetUpdateWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
+        if (!WidgetUpdater.installed(applicationContext)) {
+            // Previous releases scheduled this even for users without widgets.
+            WorkManager.getInstance(applicationContext).cancelUniqueWork(NAME)
+            return Result.success()
+        }
         return runCatching {
+            refreshList(applicationContext)
             WidgetUpdater.updateAllNow(applicationContext)
             Result.success()
         }.getOrDefault(Result.retry())
@@ -32,6 +38,10 @@ class WidgetUpdateWorker(
         private const val NAME = "widget_update"
 
         fun schedule(context: Context) {
+            if (!WidgetUpdater.installed(context)) {
+                WorkManager.getInstance(context).cancelUniqueWork(NAME)
+                return
+            }
             val request = PeriodicWorkRequestBuilder<WidgetUpdateWorker>(
                 15, TimeUnit.MINUTES
             ).build()

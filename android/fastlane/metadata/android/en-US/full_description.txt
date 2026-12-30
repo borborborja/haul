@@ -4,6 +4,8 @@ Plan your shopping at home and check off items at the store, even when you’re 
 * Choose a list, compact view or grid. Sort by category or alphabetically.
 * New lists start on your phone. Open Share to review your account, server and data before turning on sync.
 * A synced list stays private until you share it. Invite people in Haul, send a code or create a public link with permissions you choose.
+* Hide who added an item in View options. You can still see who bought it.
+* Check off items and undo purchases from the Android widgets or the Wear OS tile without opening the app.
 * On Wear OS, Change list opens your selection on both devices. Choose compact rows, notes, item order and where to show bought items on your watch.
 
 <b>Privacy</b>

@@ -38,4 +38,8 @@
     <string name="show_bought">Показать купленное</string>
     <string name="reset_display">Сбросить вид</string>
     <string name="add_on_phone">Добавьте списки на телефоне</string>
+    <string name="tile_name">Haul · Покупки</string>
+    <string name="tile_previous">Предыдущая страница</string>
+    <string name="tile_next">Следующая страница</string>
+    <string name="tile_switch">И на телефоне</string>
 </resources>

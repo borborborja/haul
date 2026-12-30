@@ -1,6 +1,10 @@
 package com.bor_devs.shoplist.ui.i18n
 
+import android.app.LocaleManager
+import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.staticCompositionLocalOf
+import com.bor_devs.shoplist.data.prefs.Settings
 import com.bor_devs.shoplist.domain.Lang
 
 /**
@@ -61,6 +65,7 @@ data class Strings(
     val sortAlpha: String,
     val sortCat: String,
     val inlineComp: String,
+    val showAddedBy: String,
     val viewOptions: String,
     val alerts: String,
     val theme: String,
@@ -171,6 +176,7 @@ data class Strings(
 }
 
 private val ES = Strings(
+    showAddedBy = "Mostrar quién añadió cada producto",
     appTitle = "Haul", placeholder = "Añadir producto...", quickAdd = "Añadir Rápidamente",
     myList = "Mi Lista", clearComp = "Limpiar", empty = "Tu lista está vacía", settings = "Ajustes",
     export = "Exportar", import = "Importar", notes = "Notas", saveNote = "Guardar", add = "Añadir",
@@ -224,6 +230,7 @@ private val ES = Strings(
 )
 
 private val CA = Strings(
+    showAddedBy = "Mostra qui ha afegit cada producte",
     appTitle = "Haul", placeholder = "Afegir producte...", quickAdd = "Afegir Ràpidament",
     myList = "La meva llista", clearComp = "Netejar", empty = "La teva llista està buida", settings = "Ajustos",
     export = "Exportar", import = "Importar", notes = "Notes", saveNote = "Guardar", add = "Afegir",
@@ -277,6 +284,7 @@ private val CA = Strings(
 )
 
 private val EN = Strings(
+    showAddedBy = "Show who added each item",
     appTitle = "Haul", placeholder = "Add product...", quickAdd = "Quick Add",
     myList = "My List", clearComp = "Clear", empty = "Your list is empty", settings = "Settings",
     export = "Export", import = "Import", notes = "Notes", saveNote = "Save", add = "Add",
@@ -318,6 +326,7 @@ private val EN = Strings(
 private fun cats(vararg p: Pair<String, String>) = mapOf(*p)
 
 private val ZH = EN.copy(
+    showAddedBy = "显示每件商品的添加者",
     modePlan = "计划", modeShop = "购物", myList = "我的清单", settings = "设置", placeholder = "搜索商品…", add = "添加",
     completed = "已完成", clearComp = "清除", previouslyUsed = "最近使用", autoCleanup = "自动清理", autoClear = "自动清理",
     createList = "创建清单", join = "加入", disconnect = "断开连接", tabAccount = "账户", tabCatalog = "目录", tabOther = "其他", tabAbout = "关于",
@@ -329,6 +338,7 @@ private val ZH = EN.copy(
     cats = cats("fruit" to "水果", "veg" to "蔬菜", "meat" to "肉/鱼", "dairy" to "乳制品", "pantry" to "杂货/面包", "cleaning" to "清洁/卫生", "home" to "家居", "snacks" to "零食/甜点", "frozen" to "冷冻", "processed" to "加工食品", "drinks" to "饮料", "spices" to "调味料", "other" to "其他"),
 )
 private val HI = EN.copy(
+    showAddedBy = "हर उत्पाद को किसने जोड़ा है, दिखाएँ",
     modePlan = "योजना", modeShop = "खरीदें", myList = "मेरी सूची", settings = "सेटिंग्स", placeholder = "उत्पाद खोजें…", add = "जोड़ें",
     completed = "पूर्ण", clearComp = "साफ़ करें", previouslyUsed = "पहले इस्तेमाल किए", autoCleanup = "स्वतः सफाई", autoClear = "स्वतः सफाई",
     createList = "सूची बनाएं", join = "शामिल हों", disconnect = "डिस्कनेक्ट", tabAccount = "खाता", tabCatalog = "कैटलॉग", tabOther = "अन्य", tabAbout = "परिचय",
@@ -340,6 +350,7 @@ private val HI = EN.copy(
     cats = cats("fruit" to "फल", "veg" to "सब्ज़ी", "meat" to "मांस/मछली", "dairy" to "डेयरी", "pantry" to "पैंट्री/ब्रेड", "cleaning" to "सफाई/स्वच्छता", "home" to "घर", "snacks" to "स्नैक्स/मिठाई", "frozen" to "जमे हुए", "processed" to "प्रसंस्कृत", "drinks" to "पेय", "spices" to "मसाले", "other" to "अन्य"),
 )
 private val AR = EN.copy(
+    showAddedBy = "إظهار من أضاف كل منتج",
     modePlan = "تخطيط", modeShop = "تسوّق", myList = "قائمتي", settings = "الإعدادات", placeholder = "ابحث عن منتج…", add = "أضف",
     completed = "المكتملة", clearComp = "مسح", previouslyUsed = "استُخدمت سابقاً", autoCleanup = "تنظيف تلقائي", autoClear = "تنظيف تلقائي",
     createList = "أنشئ قائمة", join = "انضم", disconnect = "قطع الاتصال", tabAccount = "الحساب", tabCatalog = "الكتالوج", tabOther = "أخرى", tabAbout = "حول",
@@ -351,6 +362,7 @@ private val AR = EN.copy(
     cats = cats("fruit" to "فواكه", "veg" to "خضار", "meat" to "لحوم/أسماك", "dairy" to "ألبان", "pantry" to "مؤن/خبز", "cleaning" to "تنظيف/نظافة", "home" to "المنزل", "snacks" to "وجبات خفيفة/حلويات", "frozen" to "مجمدات", "processed" to "مصنّعة", "drinks" to "مشروبات", "spices" to "بهارات", "other" to "أخرى"),
 )
 private val PT = EN.copy(
+    showAddedBy = "Mostrar quem adicionou cada produto",
     modePlan = "Planear", modeShop = "Comprar", myList = "A minha lista", settings = "Definições", placeholder = "Procurar um produto…", add = "Adicionar",
     completed = "Concluídos", clearComp = "Limpar", previouslyUsed = "Usados anteriormente", autoCleanup = "Limpeza automática", autoClear = "Limpeza automática",
     createList = "Criar uma lista", join = "Juntar-se", disconnect = "Desligar", tabAccount = "Conta", tabCatalog = "Catálogo", tabOther = "Outros", tabAbout = "Sobre",
@@ -362,6 +374,7 @@ private val PT = EN.copy(
     cats = cats("fruit" to "Fruta", "veg" to "Legumes", "meat" to "Carne/Peixe", "dairy" to "Laticínios", "pantry" to "Despensa/Pão", "cleaning" to "Limpeza/Higiene", "home" to "Casa", "snacks" to "Snacks/Doces", "frozen" to "Congelados", "processed" to "Processados", "drinks" to "Bebidas", "spices" to "Especiarias", "other" to "Geral/Outros"),
 )
 private val BN = EN.copy(
+    showAddedBy = "কে কোন পণ্য যোগ করেছেন তা দেখান",
     modePlan = "পরিকল্পনা", modeShop = "কেনাকাটা", myList = "আমার তালিকা", settings = "সেটিংস", placeholder = "পণ্য খুঁজুন…", add = "যোগ করুন",
     completed = "সম্পন্ন", clearComp = "মুছুন", previouslyUsed = "আগে ব্যবহৃত", autoCleanup = "স্বয়ংক্রিয় পরিষ্কার", autoClear = "স্বয়ংক্রিয় পরিষ্কার",
     createList = "তালিকা তৈরি করুন", join = "যোগ দিন", disconnect = "সংযোগ বিচ্ছিন্ন", tabAccount = "অ্যাকাউন্ট", tabCatalog = "ক্যাটালগ", tabOther = "অন্যান্য", tabAbout = "সম্পর্কে",
@@ -373,6 +386,7 @@ private val BN = EN.copy(
     cats = cats("fruit" to "ফল", "veg" to "সবজি", "meat" to "মাংস/মাছ", "dairy" to "দুগ্ধজাত", "pantry" to "প্যান্ট্রি/রুটি", "cleaning" to "পরিষ্কার/স্বাস্থ্যবিধি", "home" to "বাড়ি", "snacks" to "স্ন্যাকস/মিষ্টি", "frozen" to "হিমায়িত", "processed" to "প্রক্রিয়াজাত", "drinks" to "পানীয়", "spices" to "মসলা", "other" to "অন্যান্য"),
 )
 private val RU = EN.copy(
+    showAddedBy = "Показывать, кто добавил товар",
     modePlan = "План", modeShop = "Покупки", myList = "Мой список", settings = "Настройки", placeholder = "Найти продукт…", add = "Добавить",
     completed = "Выполнено", clearComp = "Очистить", previouslyUsed = "Ранее использованные", autoCleanup = "Автоочистка", autoClear = "Автоочистка",
     createList = "Создать список", join = "Присоединиться", disconnect = "Отключить", tabAccount = "Аккаунт", tabCatalog = "Каталог", tabOther = "Другое", tabAbout = "О приложении",
@@ -384,6 +398,7 @@ private val RU = EN.copy(
     cats = cats("fruit" to "Фрукты", "veg" to "Овощи", "meat" to "Мясо/Рыба", "dairy" to "Молочное", "pantry" to "Бакалея/Хлеб", "cleaning" to "Уборка/Гигиена", "home" to "Дом", "snacks" to "Снеки/Сладости", "frozen" to "Заморозка", "processed" to "Полуфабрикаты", "drinks" to "Напитки", "spices" to "Специи", "other" to "Прочее"),
 )
 private val JA = EN.copy(
+    showAddedBy = "各商品の追加者を表示",
     modePlan = "計画", modeShop = "買い物", myList = "マイリスト", settings = "設定", placeholder = "商品を検索…", add = "追加",
     completed = "完了", clearComp = "クリア", previouslyUsed = "以前使ったもの", autoCleanup = "自動整理", autoClear = "自動整理",
     createList = "リストを作成", join = "参加", disconnect = "切断", tabAccount = "アカウント", tabCatalog = "カタログ", tabOther = "その他", tabAbout = "概要",
@@ -395,6 +410,7 @@ private val JA = EN.copy(
     cats = cats("fruit" to "果物", "veg" to "野菜", "meat" to "肉/魚", "dairy" to "乳製品", "pantry" to "食料品/パン", "cleaning" to "掃除/衛生", "home" to "家庭", "snacks" to "スナック/お菓子", "frozen" to "冷凍", "processed" to "加工食品", "drinks" to "飲み物", "spices" to "調味料", "other" to "その他"),
 )
 private val DE = EN.copy(
+    showAddedBy = "Anzeigen, wer den Artikel hinzugefügt hat",
     modePlan = "Planen", modeShop = "Einkaufen", myList = "Meine Liste", settings = "Einstellungen", placeholder = "Produkt suchen…", add = "Hinzufügen",
     completed = "Erledigt", clearComp = "Leeren", previouslyUsed = "Zuvor verwendet", autoCleanup = "Auto-Aufräumen", autoClear = "Auto-Aufräumen",
     createList = "Liste erstellen", join = "Beitreten", disconnect = "Trennen", tabAccount = "Konto", tabCatalog = "Katalog", tabOther = "Sonstiges", tabAbout = "Über",
@@ -406,6 +422,7 @@ private val DE = EN.copy(
     cats = cats("fruit" to "Obst", "veg" to "Gemüse", "meat" to "Fleisch/Fisch", "dairy" to "Milchprodukte", "pantry" to "Vorrat/Brot", "cleaning" to "Reinigung/Hygiene", "home" to "Haushalt", "snacks" to "Snacks/Süßes", "frozen" to "Tiefkühl", "processed" to "Verarbeitet", "drinks" to "Getränke", "spices" to "Gewürze", "other" to "Allgemein/Sonstiges"),
 )
 private val FR = EN.copy(
+    showAddedBy = "Afficher qui a ajouté chaque produit",
     modePlan = "Planifier", modeShop = "Acheter", myList = "Ma liste", settings = "Réglages", placeholder = "Rechercher un produit…", add = "Ajouter",
     completed = "Terminés", clearComp = "Effacer", previouslyUsed = "Déjà utilisés", autoCleanup = "Nettoyage auto", autoClear = "Nettoyage auto",
     createList = "Créer une liste", join = "Rejoindre", disconnect = "Déconnecter", tabAccount = "Compte", tabCatalog = "Catalogue", tabOther = "Autres", tabAbout = "À propos",
@@ -417,6 +434,7 @@ private val FR = EN.copy(
     cats = cats("fruit" to "Fruits", "veg" to "Légumes", "meat" to "Viande/Poisson", "dairy" to "Produits laitiers", "pantry" to "Épicerie/Pain", "cleaning" to "Nettoyage/Hygiène", "home" to "Maison", "snacks" to "Snacks/Sucreries", "frozen" to "Surgelés", "processed" to "Transformés", "drinks" to "Boissons", "spices" to "Épices", "other" to "Général/Autres"),
 )
 private val KO = EN.copy(
+    showAddedBy = "상품을 추가한 사람 표시",
     modePlan = "계획", modeShop = "쇼핑", myList = "내 목록", settings = "설정", placeholder = "상품 검색…", add = "추가",
     completed = "완료", clearComp = "지우기", previouslyUsed = "이전에 사용함", autoCleanup = "자동 정리", autoClear = "자동 정리",
     createList = "목록 만들기", join = "참여", disconnect = "연결 해제", tabAccount = "계정", tabCatalog = "카탈로그", tabOther = "기타", tabAbout = "정보",
@@ -428,6 +446,7 @@ private val KO = EN.copy(
     cats = cats("fruit" to "과일", "veg" to "채소", "meat" to "고기/생선", "dairy" to "유제품", "pantry" to "식료품/빵", "cleaning" to "청소/위생", "home" to "집", "snacks" to "간식/디저트", "frozen" to "냉동", "processed" to "가공식품", "drinks" to "음료", "spices" to "향신료", "other" to "기타"),
 )
 private val IT = EN.copy(
+    showAddedBy = "Mostra chi ha aggiunto ogni prodotto",
     modePlan = "Pianifica", modeShop = "Acquista", myList = "La mia lista", settings = "Impostazioni", placeholder = "Cerca un prodotto…", add = "Aggiungi",
     completed = "Completati", clearComp = "Svuota", previouslyUsed = "Usati in precedenza", autoCleanup = "Pulizia automatica", autoClear = "Pulizia automatica",
     createList = "Crea una lista", join = "Unisciti", disconnect = "Disconnetti", tabAccount = "Account", tabCatalog = "Catalogo", tabOther = "Altro", tabAbout = "Info",
@@ -439,6 +458,7 @@ private val IT = EN.copy(
     cats = cats("fruit" to "Frutta", "veg" to "Verdura", "meat" to "Carne/Pesce", "dairy" to "Latticini", "pantry" to "Dispensa/Pane", "cleaning" to "Pulizia/Igiene", "home" to "Casa", "snacks" to "Snack/Dolci", "frozen" to "Surgelati", "processed" to "Trasformati", "drinks" to "Bevande", "spices" to "Spezie", "other" to "Generale/Altro"),
 )
 private val TR = EN.copy(
+    showAddedBy = "Her ürünü kimin eklediğini göster",
     modePlan = "Planla", modeShop = "Alışveriş", myList = "Listem", settings = "Ayarlar", placeholder = "Ürün ara…", add = "Ekle",
     completed = "Tamamlanan", clearComp = "Temizle", previouslyUsed = "Önceden kullanılan", autoCleanup = "Otomatik temizleme", autoClear = "Otomatik temizleme",
     createList = "Liste oluştur", join = "Katıl", disconnect = "Bağlantıyı kes", tabAccount = "Hesap", tabCatalog = "Katalog", tabOther = "Diğer", tabAbout = "Hakkında",
@@ -458,10 +478,13 @@ private val byLang: Map<Lang, Strings> = mapOf(
 
 fun stringsFor(lang: Lang): Strings = byLang[lang] ?: EN
 
-/** Detect the device language and map it to one of the supported [Lang]s
- * (falling back to English for anything we don't ship). */
-fun systemLang(): Lang {
-    val code = java.util.Locale.getDefault().language.lowercase()
+/** Background widgets can run with a different process locale after a theme change. */
+fun Settings.effectiveLanguage(context: Context): Lang {
+    appLang?.let { return Lang.from(it) }
+    val override = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        context.getSystemService(LocaleManager::class.java)?.applicationLocales?.get(0)
+    } else null
+    val code = (override ?: context.resources.configuration.locales[0]).language
     return Lang.entries.firstOrNull { it.code == code } ?: Lang.EN
 }
 

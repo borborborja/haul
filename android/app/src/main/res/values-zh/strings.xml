@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · 购物</string>
+    <string name="widget_list_name">Haul · 清单</string>
+    <string name="widget_progress_name">Haul · 进度</string>
+    <string name="widget_shop_description">勾选商品，或将已购商品移回清单。</string>
+    <string name="widget_list_description">滚动清单，勾选商品或取消勾选。</string>
+    <string name="widget_progress_description">点按购物进度即可打开清单。</string>
+    <string name="widget_config">小组件要显示哪个清单？</string>
+    <string name="widget_follow">当前清单</string>
+    <string name="widget_follow_hint">跟随手机上正在使用的清单。</string>
+    <string name="widget_pinned_hint">或固定一个清单</string>
+    <string name="widget_local">本地</string>
+    <string name="widget_synced">已同步</string>
+    <string name="widget_lists">切换清单</string>
+    <string name="widget_lists_hint">也会切换手机上的清单</string>
+    <string name="widget_activate">在手机上激活</string>
+    <string name="widget_refresh">刷新</string>
+    <string name="widget_unavailable">此清单已删除。</string>
+    <string name="widget_empty">清单为空</string>
+    <string name="widget_read_only">只读</string>
+    <string name="widget_waiting">正在加载…</string>
+    <string name="widget_offline">离线</string>
+    <string name="widget_pending">待购买</string>
+    <string name="widget_bought">已购买</string>
+    <string name="widget_check">标为已购买</string>
+    <string name="widget_undo">放回清单</string>
+    <string name="widget_done">已全部购买</string>
+    <string name="widget_back">返回</string>
+    <string name="widget_next">下一页</string>
+    <string name="widget_previous">上一页</string>
+    <string name="widget_open">打开 Haul</string>
+    <string name="widget_example_list">购物清单</string>
+    <string name="widget_example_fruit">苹果</string>
+    <string name="widget_example_milk">牛奶</string>
+</resources>

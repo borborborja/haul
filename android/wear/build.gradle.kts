@@ -9,7 +9,7 @@ plugins {
 
 // Both APKs share the same package, signing key and visible version.
 // F-Droid needs distinct version codes to index both device variants.
-val appVersionName = "1.16.0"
+val appVersionName = "1.17.0"
 val appVersionCode = appVersionName.split(".").let { (maj, min, patch) ->
     maj.toInt() * 10000 + min.toInt() * 100 + patch.toInt() + 1
 }
@@ -85,12 +85,15 @@ dependencies {
 
     implementation(libs.androidx.wear.compose.material)
     implementation(libs.androidx.wear.compose.foundation)
+    implementation(libs.androidx.wear.tiles)
+    implementation(libs.androidx.wear.protolayout.material3)
 
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.json)
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.junit)
+    androidTestImplementation(libs.androidx.wear.tiles.renderer)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
     debugImplementation(libs.androidx.ui.test.manifest)

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · Alışveriş</string>
+    <string name="widget_list_name">Haul · Liste</string>
+    <string name="widget_progress_name">Haul · İlerleme</string>
+    <string name="widget_shop_description">Ürünleri alındı olarak işaretleyin veya listeye geri alın.</string>
+    <string name="widget_list_description">Listeyi kaydırın ve ürünleri işaretleyin ya da işaretlerini kaldırın.</string>
+    <string name="widget_progress_description">Listeyi açmak için ilerleme göstergesine dokunun.</string>
+    <string name="widget_config">Widget hangi listeyi göstersin?</string>
+    <string name="widget_follow">Etkin liste</string>
+    <string name="widget_follow_hint">Telefonda kullanılan listeyi gösterir.</string>
+    <string name="widget_pinned_hint">Veya bir liste sabitleyin</string>
+    <string name="widget_local">Yerel</string>
+    <string name="widget_synced">Eşitlendi</string>
+    <string name="widget_lists">Listeyi değiştir</string>
+    <string name="widget_lists_hint">Telefondaki liste de değişir</string>
+    <string name="widget_activate">Telefonda etkinleştir</string>
+    <string name="widget_refresh">Yenile</string>
+    <string name="widget_unavailable">Bu liste silindi.</string>
+    <string name="widget_empty">Liste boş</string>
+    <string name="widget_read_only">Salt okunur</string>
+    <string name="widget_waiting">Yükleniyor…</string>
+    <string name="widget_offline">Çevrimdışı</string>
+    <string name="widget_pending">Alınacaklar</string>
+    <string name="widget_bought">Alınanlar</string>
+    <string name="widget_check">Alındı olarak işaretle</string>
+    <string name="widget_undo">Listeye geri ekle</string>
+    <string name="widget_done">Hepsi alındı</string>
+    <string name="widget_back">Geri</string>
+    <string name="widget_next">İleri</string>
+    <string name="widget_previous">Geri</string>
+    <string name="widget_open">Haul’u aç</string>
+    <string name="widget_example_list">Alışveriş</string>
+    <string name="widget_example_fruit">Elma</string>
+    <string name="widget_example_milk">Süt</string>
+</resources>

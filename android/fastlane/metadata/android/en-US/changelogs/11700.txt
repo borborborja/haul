@@ -1,0 +1,3 @@
+Hide “Added by…” in Settings → Other → View options. “Bought by…” remains visible.
+Add Haul · Shop on your Android home screen or the Haul tile on Wear OS to check off items and undo purchases without opening the app.
+Tap the list name to change lists on both devices.

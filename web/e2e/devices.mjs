@@ -202,6 +202,80 @@ test('pasting, review, duplicate aliases, undo, and explicit invite confirmation
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 });
 
+test('the author preference survives reloads on mobile and desktop without losing attribution', async t => {
+    for (const width of [360, 1280]) {
+        const page = await device(t, { width });
+        await page.locator('.haul-title button').click();
+        await page.locator('.haul-list-picker .haul-btn-primary').click();
+        await page.locator('.haul-dialog input').fill('Casa');
+        await page.locator('.haul-dialog button[type=submit]').click();
+        await add(page, 'Pa');
+        await item(page, 'Pa').waitFor();
+        // Seed an imported product without requiring an account or writing to a live list.
+        await page.addInitScript(() => {
+            if (sessionStorage.authorSeeded) return;
+            const saved = JSON.parse(localStorage['shoplist-storage']);
+            saved.state.items.find(row => row.name === 'Pa').addedBy = 'Anna';
+            sessionStorage.authorSeeded = 'yes';
+            localStorage['shoplist-storage'] = JSON.stringify(saved);
+        });
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        const author = item(page, 'Pa').getByText('Afegit per Anna', { exact: true });
+        await author.waitFor();
+        const button = name => page.getByRole('button', { name, exact: true });
+        const toggle = async expected => {
+            await button('Ajustos').click();
+            await button('Altres').click();
+            const preference = button('Mostra qui ha afegit cada producte');
+            assert.equal(await preference.getAttribute('aria-pressed'), String(expected));
+            await preference.click();
+            assert.equal(await preference.getAttribute('aria-pressed'), String(!expected));
+            await button('Tanca').click();
+            await item(page, 'Pa').waitFor();
+        };
+        await toggle(true);
+        assert.equal(await author.count(), 0);
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await item(page, 'Pa').waitFor();
+        assert.equal(await author.count(), 0);
+        assert.equal((await stored(page)).items.find(row => row.name === 'Pa').addedBy, 'Anna');
+        await toggle(false);
+        await author.waitFor();
+    }
+});
+
+test('a guest can hide authors on a read-only link without sending an edit', async t => {
+    const context = await browser.newContext({ locale: 'ca-ES', viewport: { width: 360, height: 800 } });
+    t.after(() => context.close());
+    const page = await context.newPage();
+    page.setDefaultTimeout(9000);
+    const requests = [];
+    await page.route('**/api/shoplist/public/testlist**', route => {
+        requests.push(route.request().method());
+        return route.fulfill({ json: {
+            list: { name: 'Fruita' }, mode: 'read', categories: [], items: [
+                { id: 'm', category: 'fruit', name: 'Mango', checked: false, note: '', addedBy: 'Anna' },
+                { id: 'p', category: 'fruit', name: 'Pera', checked: true, note: '', addedBy: 'Anna', checkedBy: 'Marc' },
+            ],
+        } });
+    });
+    await page.goto(url + '/s/testlist');
+    const author = page.getByText('Afegit per Anna', { exact: true });
+    const buyer = page.getByText('Comprat per Marc', { exact: true });
+    await author.waitFor();
+    await buyer.waitFor();
+    const preference = page.getByRole('checkbox', { name: 'Mostra qui ha afegit cada producte' });
+    await preference.uncheck();
+    await author.waitFor({ state: 'hidden' });
+    await page.reload();
+    await buyer.waitFor();
+    assert.equal(await author.count(), 0);
+    assert.equal(await preference.isChecked(), false);
+    await preference.check();
+    await author.waitFor();
+    assert.ok(requests.length >= 2 && requests.every(method => method === 'GET'));
+});
+
 test('REST remains usable with SSE blocked and failures never turn into empty snapshots', async t => {
     const page = await device(t, { beforeOpen: async p => p.route('**/api/realtime', r => r.abort()) });
     await add(page, 'Pomes');

@@ -38,4 +38,8 @@
     <string name="show_bought">Mostra acquistati</string>
     <string name="reset_display">Ripristina vista</string>
     <string name="add_on_phone">Aggiungi liste sul telefono</string>
+    <string name="tile_name">Haul · Spesa</string>
+    <string name="tile_previous">Pagina precedente</string>
+    <string name="tile_next">Pagina successiva</string>
+    <string name="tile_switch">Anche sul telefono</string>
 </resources>

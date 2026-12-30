@@ -38,4 +38,8 @@
     <string name="show_bought">Voir les achats</string>
     <string name="reset_display">Réinitialiser la vue</string>
     <string name="add_on_phone">Ajoutez des listes sur le téléphone</string>
+    <string name="tile_name">Haul · Courses</string>
+    <string name="tile_previous">Page précédente</string>
+    <string name="tile_next">Page suivante</string>
+    <string name="tile_switch">Aussi sur mobile</string>
 </resources>

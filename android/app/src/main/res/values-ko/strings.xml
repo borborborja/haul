@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · 장보기</string>
+    <string name="widget_list_name">Haul · 목록</string>
+    <string name="widget_progress_name">Haul · 진행 상황</string>
+    <string name="widget_shop_description">구매한 상품을 표시하거나 목록으로 되돌리세요.</string>
+    <string name="widget_list_description">목록을 스크롤해 상품을 선택하거나 선택을 해제하세요.</string>
+    <string name="widget_progress_description">진행 상황을 탭해 목록을 여세요.</string>
+    <string name="widget_config">위젯에 어떤 목록을 표시할까요?</string>
+    <string name="widget_follow">현재 목록</string>
+    <string name="widget_follow_hint">휴대전화에서 사용 중인 목록을 표시합니다.</string>
+    <string name="widget_pinned_hint">또는 목록 고정</string>
+    <string name="widget_local">로컬</string>
+    <string name="widget_synced">동기화됨</string>
+    <string name="widget_lists">목록 전환</string>
+    <string name="widget_lists_hint">휴대전화의 목록도 바뀝니다</string>
+    <string name="widget_activate">휴대전화에서 활성화</string>
+    <string name="widget_refresh">새로고침</string>
+    <string name="widget_unavailable">삭제된 목록입니다.</string>
+    <string name="widget_empty">목록이 비어 있어요</string>
+    <string name="widget_read_only">읽기 전용</string>
+    <string name="widget_waiting">불러오는 중…</string>
+    <string name="widget_offline">오프라인</string>
+    <string name="widget_pending">구매 예정</string>
+    <string name="widget_bought">구매 완료</string>
+    <string name="widget_check">구매 완료로 표시</string>
+    <string name="widget_undo">목록에 다시 넣기</string>
+    <string name="widget_done">모두 구매했어요</string>
+    <string name="widget_back">뒤로</string>
+    <string name="widget_next">다음</string>
+    <string name="widget_previous">이전</string>
+    <string name="widget_open">Haul 열기</string>
+    <string name="widget_example_list">장보기</string>
+    <string name="widget_example_fruit">사과</string>
+    <string name="widget_example_milk">우유</string>
+</resources>

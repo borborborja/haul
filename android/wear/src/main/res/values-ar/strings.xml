@@ -38,4 +38,8 @@
     <string name="show_bought">عرض المشتريات</string>
     <string name="reset_display">إعادة ضبط العرض</string>
     <string name="add_on_phone">أضف المزيد من القوائم على الهاتف</string>
+    <string name="tile_name">Haul · قائمة التسوق</string>
+    <string name="tile_previous">الصفحة السابقة</string>
+    <string name="tile_next">الصفحة التالية</string>
+    <string name="tile_switch">وعلى الهاتف</string>
 </resources>

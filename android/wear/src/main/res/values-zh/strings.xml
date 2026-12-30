@@ -38,4 +38,8 @@
     <string name="show_bought">显示已购商品</string>
     <string name="reset_display">重置视图</string>
     <string name="add_on_phone">在手机上添加更多清单</string>
+    <string name="tile_name">Haul · 购物清单</string>
+    <string name="tile_previous">上一页</string>
+    <string name="tile_next">下一页</string>
+    <string name="tile_switch">同时在手机上切换</string>
 </resources>

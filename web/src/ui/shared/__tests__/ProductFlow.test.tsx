@@ -8,6 +8,7 @@ import { ProductFlowProvider } from '../ProductFlow';
 import { useProductFlow } from '../productFlowContext';
 import CatalogPanel from '../CatalogPanel';
 import CatalogManagement from '../CatalogManagement';
+import { useProductLabels } from '../attribution';
 import { ProductRow } from '../ProductRows';
 import HaulApp from '../../HaulApp';
 
@@ -32,6 +33,18 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 const renderCatalog = () => render(<ProductFlowProvider><CatalogPanel /></ProductFlowProvider>);
 
 describe('shared product flow', () => {
+    it('can hide who added a product locally without losing the buyer or the original data', () => {
+        const fruit = { id: 'm', name: 'Mango', category: 'fruit', note: 'Ripe', checked: false, inList: true, addedBy: 'Anna' };
+        const bought = { ...fruit, id: 'b', name: 'Pears', checked: true, checkedBy: 'Marc' };
+        render(<ProductFlowProvider><ProductRow item={fruit} /><ProductRow item={bought} shopping /></ProductFlowProvider>);
+        expect(screen.getByText('Added by Anna')).toBeTruthy();
+        act(() => useProductLabels.getState().setShowAddedBy(false));
+        expect(screen.queryByText('Added by Anna')).toBeNull();
+        expect(screen.getByText('Bought by Marc')).toBeTruthy();
+        expect(fruit.addedBy).toBe('Anna');
+        act(() => useProductLabels.getState().setShowAddedBy(true));
+        expect(screen.getByText('Added by Anna')).toBeTruthy();
+    });
     it('does not apply hidden single-product quantity or notes to bulk names', async () => {
         const user = userEvent.setup(); renderCatalog();
         await user.click(screen.getByRole('button', { name: 'New product' }));

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · खरीदारी</string>
+    <string name="widget_list_name">Haul · सूची</string>
+    <string name="widget_progress_name">Haul · प्रगति</string>
+    <string name="widget_shop_description">खरीदे गए सामान पर निशान लगाएँ या उसे वापस सूची में लाएँ।</string>
+    <string name="widget_list_description">सूची में स्क्रॉल करके सामान पर निशान लगाएँ या हटाएँ।</string>
+    <string name="widget_progress_description">सूची खोलने के लिए खरीदारी की प्रगति पर टैप करें।</string>
+    <string name="widget_config">विजेट में कौन सी सूची दिखाएँ?</string>
+    <string name="widget_follow">मौजूदा सूची</string>
+    <string name="widget_follow_hint">फ़ोन पर इस्तेमाल हो रही सूची दिखाएँ।</string>
+    <string name="widget_pinned_hint">या कोई सूची पिन करें</string>
+    <string name="widget_local">स्थानीय</string>
+    <string name="widget_synced">सिंक की गई</string>
+    <string name="widget_lists">सूची बदलें</string>
+    <string name="widget_lists_hint">फ़ोन पर भी सूची बदल जाएगी</string>
+    <string name="widget_activate">फ़ोन पर सक्रिय करें</string>
+    <string name="widget_refresh">रीफ़्रेश करें</string>
+    <string name="widget_unavailable">यह सूची हटा दी गई है।</string>
+    <string name="widget_empty">सूची खाली है</string>
+    <string name="widget_read_only">सिर्फ़ पढ़ने के लिए</string>
+    <string name="widget_waiting">लोड हो रहा है…</string>
+    <string name="widget_offline">ऑफ़लाइन</string>
+    <string name="widget_pending">खरीदना है</string>
+    <string name="widget_bought">खरीदे गए</string>
+    <string name="widget_check">खरीदा हुआ दिखाएँ</string>
+    <string name="widget_undo">सूची में वापस डालें</string>
+    <string name="widget_done">सब खरीद लिया</string>
+    <string name="widget_back">वापस</string>
+    <string name="widget_next">अगला</string>
+    <string name="widget_previous">पिछला</string>
+    <string name="widget_open">Haul खोलें</string>
+    <string name="widget_example_list">खरीदारी</string>
+    <string name="widget_example_fruit">सेब</string>
+    <string name="widget_example_milk">दूध</string>
+</resources>

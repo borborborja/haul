@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · Покупки</string>
+    <string name="widget_list_name">Haul · Список</string>
+    <string name="widget_progress_name">Haul · Прогресс</string>
+    <string name="widget_shop_description">Отмечайте покупки или возвращайте товары из купленных.</string>
+    <string name="widget_list_description">Листайте список, отмечайте товары и снимайте отметки.</string>
+    <string name="widget_progress_description">Нажмите на индикатор покупок, чтобы открыть список.</string>
+    <string name="widget_config">Какой список показывать в виджете?</string>
+    <string name="widget_follow">Текущий список</string>
+    <string name="widget_follow_hint">Показывать текущий список на телефоне.</string>
+    <string name="widget_pinned_hint">Или закрепите список</string>
+    <string name="widget_local">Локальный</string>
+    <string name="widget_synced">Синхронизирован</string>
+    <string name="widget_lists">Сменить список</string>
+    <string name="widget_lists_hint">Список изменится и на телефоне</string>
+    <string name="widget_activate">Открыть на телефоне</string>
+    <string name="widget_refresh">Обновить</string>
+    <string name="widget_unavailable">Список удалён.</string>
+    <string name="widget_empty">Список пуст</string>
+    <string name="widget_read_only">Только чтение</string>
+    <string name="widget_waiting">Загрузка…</string>
+    <string name="widget_offline">Нет сети</string>
+    <string name="widget_pending">Купить</string>
+    <string name="widget_bought">Куплено</string>
+    <string name="widget_check">Отметить как купленное</string>
+    <string name="widget_undo">Вернуть в список</string>
+    <string name="widget_done">Всё куплено</string>
+    <string name="widget_back">Назад</string>
+    <string name="widget_next">Далее</string>
+    <string name="widget_previous">Назад</string>
+    <string name="widget_open">Открыть Haul</string>
+    <string name="widget_example_list">Покупки</string>
+    <string name="widget_example_fruit">Яблоки</string>
+    <string name="widget_example_milk">Молоко</string>
+</resources>

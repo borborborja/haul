@@ -53,7 +53,7 @@
         <activity
             android:name=".ui.widget.WidgetConfigActivity"
             android:exported="false"
-            android:theme="@style/Theme.ShoppingList.Starting">
+            android:theme="@style/Theme.ShoppingList">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
             </intent-filter>
@@ -91,7 +91,8 @@
         <!-- Shopping List Widget (resizable) -->
         <receiver
             android:name=".ui.widget.ShoppingListWidgetReceiver"
-            android:exported="true">
+            android:label="@string/widget_list_name"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -103,7 +104,8 @@
         <!-- Shopping Progress Widget (compact 1x1) -->
         <receiver
             android:name=".ui.widget.ShoppingProgressWidgetReceiver"
-            android:exported="true">
+            android:label="@string/widget_progress_name"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -115,7 +117,8 @@
         <!-- Shop Mode Widget (progress + pending items to buy) -->
         <receiver
             android:name=".ui.widget.ShopModeWidgetReceiver"
-            android:exported="true">
+            android:label="@string/widget_shop_name"
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>

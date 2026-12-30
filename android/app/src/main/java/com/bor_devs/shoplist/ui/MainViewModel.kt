@@ -163,6 +163,7 @@ class MainViewModel @Inject constructor(
     }
     fun setViewMode(mode: ViewMode) = launch { prefs.setViewMode(mode) }
     fun setSortOrder(order: SortOrder) = launch { prefs.setSortOrder(order) }
+    fun setShowAddedBy(v: Boolean) = launch { prefs.setShowAddedBy(v) }
     fun setShowCompletedInline(v: Boolean) = launch { prefs.setShowCompletedInline(v) }
     fun setNotifyOnAdd(v: Boolean) = launch { prefs.setNotifyOnAdd(v) }
     fun setNotifyOnCheck(v: Boolean) = launch { prefs.setNotifyOnCheck(v) }

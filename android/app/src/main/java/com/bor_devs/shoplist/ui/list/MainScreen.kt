@@ -281,7 +281,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                     items(activeItems.sortedBy { it.name.lowercase() }.chunked(2)) { rowItems ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rowItems.forEach { item ->
-                                Box(Modifier.weight(1f)) { GridItemCard(item, catIcon(item.category), enabled = if (shopping) canCheck else canAdd, onEdit = if (canManage) ({ actions.editProduct(item) }) else null) { if (shopping) vm.toggleCheck(item.id) else actions.removeItem(item) } }
+                                Box(Modifier.weight(1f)) { GridItemCard(item, catIcon(item.category), showAddedBy = settings.showAddedBy, enabled = if (shopping) canCheck else canAdd, onEdit = if (canManage) ({ actions.editProduct(item) }) else null) { if (shopping) vm.toggleCheck(item.id) else actions.removeItem(item) } }
                             }
                             repeat(2 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
@@ -302,7 +302,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                             ItemRow(
                                 item = item, mode = mode,
                                 categoryIcon = if (settings.sortOrder == SortOrder.CATEGORY) "" else catIcon(item.category),
-                                compact = settings.viewMode == ViewMode.COMPACT,
+                                compact = settings.viewMode == ViewMode.COMPACT, showAddedBy = settings.showAddedBy,
                                 canEdit = canManage, canRemove = canAdd, canToggle = if (shopping) canCheck else canAdd,
                                 onToggle = { if (shopping) vm.toggleCheck(item.id) else actions.removeItem(item) },
                                 onDelete = { vm.deleteItem(item.id) },
@@ -328,7 +328,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                     }
                     if (completedExpanded) {
                         items(completedItems.sortedBy { it.name.lowercase() }, key = { it.id }) { item ->
-                            ItemRow(item = item, mode = mode, categoryIcon = "", compact = true,
+                            ItemRow(item = item, mode = mode, categoryIcon = "", compact = true, showAddedBy = settings.showAddedBy,
                                 canEdit = canManage, canRemove = canAdd, canToggle = if (shopping) canCheck else canAdd,
                                 onToggle = { vm.toggleCheck(item.id) }, onDelete = { vm.deleteItem(item.id) },
                                 onEditNote = { actions.editProduct(item) }, onRemoveFromList = { actions.removeItem(item) }, onAddBack = { vm.addBackToList(item.id) })
@@ -346,7 +346,7 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
                     }
                     if (previouslyExpanded) {
                         items(previouslyUsed.sortedBy { it.name.lowercase() }, key = { "p_${it.id}" }) { item ->
-                            ItemRow(item = item, mode = mode, categoryIcon = "", compact = true,
+                            ItemRow(item = item, mode = mode, categoryIcon = "", compact = true, showAddedBy = settings.showAddedBy,
                                 canEdit = canManage, canRemove = canAdd, canToggle = if (shopping) canCheck else canAdd,
                                 onToggle = { vm.addBackToList(item.id) }, onDelete = { vm.deleteItem(item.id) },
                                 onEditNote = { actions.editProduct(item) }, onRemoveFromList = { actions.removeItem(item) }, onAddBack = { vm.addBackToList(item.id) })

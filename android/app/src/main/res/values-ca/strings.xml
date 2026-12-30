@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · Compra</string>
+    <string name="widget_list_name">Haul · Llista</string>
+    <string name="widget_progress_name">Haul · Progrés</string>
+    <string name="widget_shop_description">Marca pendents o recupera productes des de Comprats.</string>
+    <string name="widget_list_description">Desplaça’t per la llista i marca o desmarca productes.</string>
+    <string name="widget_progress_description">Progrés de la compra. Toca per obrir la llista.</string>
+    <string name="widget_config">Quina llista vols veure al giny?</string>
+    <string name="widget_follow">Llista activa</string>
+    <string name="widget_follow_hint">Segueix la llista que fas servir al mòbil.</string>
+    <string name="widget_pinned_hint">O fixa una llista</string>
+    <string name="widget_local">Local</string>
+    <string name="widget_synced">Sincronitzada</string>
+    <string name="widget_lists">Canvia de llista</string>
+    <string name="widget_lists_hint">També canvia la llista del mòbil</string>
+    <string name="widget_activate">Activa-la al mòbil</string>
+    <string name="widget_refresh">Actualitza la llista</string>
+    <string name="widget_unavailable">S’ha eliminat aquesta llista.</string>
+    <string name="widget_empty">La llista és buida</string>
+    <string name="widget_read_only">Només lectura</string>
+    <string name="widget_waiting">S’està carregant…</string>
+    <string name="widget_offline">Sense connexió</string>
+    <string name="widget_pending">Per comprar</string>
+    <string name="widget_bought">Comprats</string>
+    <string name="widget_check">Marca com a comprat</string>
+    <string name="widget_undo">Torna a la llista</string>
+    <string name="widget_done">Tot comprat</string>
+    <string name="widget_back">Enrere</string>
+    <string name="widget_next">Següent</string>
+    <string name="widget_previous">Anterior</string>
+    <string name="widget_open">Obre Haul</string>
+    <string name="widget_example_list">Compra</string>
+    <string name="widget_example_fruit">Pomes</string>
+    <string name="widget_example_milk">Llet</string>
+</resources>

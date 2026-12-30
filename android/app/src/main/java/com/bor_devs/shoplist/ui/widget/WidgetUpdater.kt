@@ -1,35 +1,62 @@
 package com.bor_devs.shoplist.ui.widget
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
+import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidgetManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-/**
- * Triggers widget updates from the main app process after data mutations.
- * Called from ShopRepository after addItem, toggleCheck, deleteItem, etc.
- */
 object WidgetUpdater {
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val receivers = mapOf(
+        ShoppingListWidgetReceiver::class.java to ShoppingListWidget(),
+        ShoppingProgressWidgetReceiver::class.java to ShoppingProgressWidget(),
+        ShopModeWidgetReceiver::class.java to ShopModeWidget(),
+    )
+    private val requests = Channel<Context>(Channel.CONFLATED)
+    internal val changes = MutableStateFlow(0L)
 
-    /** Fire-and-forget update from the app process (e.g. after a repo mutation). */
-    fun updateAll(context: Context) {
-        scope.launch { updateAllNow(context) }
+    init {
+        CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+            for (context in requests) {
+                delay(120)
+                updateAllNow(context)
+            }
+        }
     }
 
-    /** Suspending variant for callers already on a coroutine (e.g. widget actions). */
+    fun updateAll(context: Context) {
+        requests.trySend(context.applicationContext)
+    }
+
+    fun installed(context: Context): Boolean {
+        val manager = AppWidgetManager.getInstance(context)
+        return receivers.keys.any { manager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
+    }
+
     suspend fun updateAllNow(context: Context) {
-        runCatching {
-            val manager = GlanceAppWidgetManager(context)
-            manager.getGlanceIds(ShoppingListWidget::class.java).forEach { glanceId ->
-                ShoppingListWidget().update(context, glanceId)
-            }
-            manager.getGlanceIds(ShoppingProgressWidget::class.java).forEach { glanceId ->
-                ShoppingProgressWidget().update(context, glanceId)
-            }
-            manager.getGlanceIds(ShopModeWidget::class.java).forEach { glanceId ->
-                ShopModeWidget().update(context, glanceId)
+        // Glance may reuse a live composition for several updates. Invalidate its
+        // data as well as asking the launcher to restart expired sessions.
+        changes.update { it + 1 }
+        val manager = AppWidgetManager.getInstance(context)
+        val glance = GlanceAppWidgetManager(context)
+        receivers.forEach { (receiver, widget) ->
+            manager.getAppWidgetIds(ComponentName(context, receiver)).forEach { id ->
+                try {
+                    widget.update(context, glance.getGlanceIdBy(id))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Log.w("Haul", "Unable to update widget $id", e)
+                }
             }
         }
     }

@@ -34,7 +34,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.unit.dp
 import com.bor_devs.shoplist.domain.Category
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
-import com.bor_devs.shoplist.ui.i18n.systemLang
 import com.bor_devs.shoplist.ui.theme.categoryColor
 
 private data class Suggestion(val name: String, val category: String, val icon: String)

@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.ui.Modifier
 import com.bor_devs.shoplist.ui.components.ProductFlowHost
@@ -20,10 +21,12 @@ import com.bor_devs.shoplist.ui.components.SyncSheet
 import com.bor_devs.shoplist.ui.i18n.LocalAppLang
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
 import com.bor_devs.shoplist.ui.i18n.stringsFor
-import com.bor_devs.shoplist.ui.i18n.systemLang
+import com.bor_devs.shoplist.ui.i18n.effectiveLanguage
 import com.bor_devs.shoplist.ui.list.MainScreen
 import com.bor_devs.shoplist.ui.settings.SettingsScreen
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import com.bor_devs.shoplist.ui.theme.ShoppingListTheme
 import com.bor_devs.shoplist.ui.theme.haulBackgroundBrush
 import com.bor_devs.shoplist.ui.wizard.ServerWizardScreen
@@ -40,7 +43,10 @@ fun AppRoot(vm: MainViewModel) {
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var openAccount by rememberSaveable { mutableStateOf(false) }
     BackHandler(enabled = showSettings) { showSettings = false }
-    val appLang = settings.appLang?.let { com.bor_devs.shoplist.domain.Lang.from(it) } ?: systemLang()
+    val context = LocalContext.current
+    val appLang = remember(settings.appLang, context, LocalConfiguration.current) {
+        settings.effectiveLanguage(context)
+    }
     ShoppingListTheme(themeMode = settings.theme) {
         CompositionLocalProvider(
             LocalStrings provides stringsFor(appLang),

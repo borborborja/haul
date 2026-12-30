@@ -4,6 +4,8 @@ Prepara la compra en casa y marca los productos en la tienda, incluso sin conexi
 * Elige la vista de lista, compacta o de cuadrícula. Ordena los productos por categoría o alfabéticamente.
 * Las listas nuevas empiezan en local. En Compartir puedes revisar la cuenta, el servidor y los datos antes de activar la sincronización.
 * La lista sincronizada es privada hasta que la compartas. Invita a otras personas en Haul, envía un código o crea un enlace público con los permisos que elijas.
+* En Opciones de vista puedes ocultar quién añadió los productos y seguir viendo quién los compró.
+* Marca productos y deshaz compras desde los widgets de Android o la tarjeta de Wear OS sin abrir la aplicación.
 * En Wear OS, Cambiar de lista abre la que elijas en ambos dispositivos. Configura la vista compacta, las notas, el orden y la posición de los productos comprados en el reloj.
 
 <b>Privacidad</b>

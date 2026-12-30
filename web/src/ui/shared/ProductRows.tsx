@@ -5,7 +5,7 @@ import { tt } from '../../data/i18n';
 import type { ShopItem } from '../../types';
 import { useHaulModel } from './model';
 import { useProductFlow } from './productFlowContext';
-import { attribution } from './attribution';
+import { attribution, useProductLabels } from './attribution';
 import { catColor } from '../theme';
 import { StarterProducts } from './QuickAdd';
 
@@ -14,8 +14,8 @@ export const ProductRow = memo(function ProductRow({ item, shopping = false }: {
     const t = tt(useShopStore(s => s.lang));
     const color = useShopStore(s => s.categories[item.category]?.color);
     const toggle = useShopStore(s => s.toggleCheck);
-    const person = item.checked ? item.checkedBy : item.addedBy;
-    const credit = person && person !== 'Guest' ? attribution(item, t) : '';
+    const showAddedBy = useProductLabels(s => s.showAddedBy);
+    const credit = attribution(item, t, showAddedBy);
     const content = <div className="haul-item-main">
         <div className="haul-item-name">{item.name}</div>
         {item.quantity && <span className="haul-quantity">{item.quantity}</span>}

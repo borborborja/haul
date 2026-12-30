@@ -38,4 +38,8 @@
     <string name="show_bought">Alınanları göster</string>
     <string name="reset_display">Görünümü sıfırla</string>
     <string name="add_on_phone">Telefondan liste ekleyin</string>
+    <string name="tile_name">Haul · Alışveriş</string>
+    <string name="tile_previous">Önceki sayfa</string>
+    <string name="tile_next">Sonraki sayfa</string>
+    <string name="tile_switch">Telefonda da</string>
 </resources>

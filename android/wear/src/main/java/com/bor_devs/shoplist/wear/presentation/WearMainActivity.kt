@@ -11,7 +11,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.bor_devs.shoplist.wear.*
 import com.google.android.gms.wearable.CapabilityClient
-import com.google.android.gms.wearable.Node
 import com.google.android.gms.wearable.Wearable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -24,7 +23,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 class WearMainActivity : ComponentActivity() {
     private val dataClient by lazy { Wearable.getDataClient(this) }
     private val messageClient by lazy { Wearable.getMessageClient(this) }
-    private val nodeClient by lazy { Wearable.getNodeClient(this) }
     private val capabilities by lazy { Wearable.getCapabilityClient(this) }
     private var request: Job? = null
     private var heartbeat: Job? = null
@@ -49,6 +47,7 @@ class WearMainActivity : ComponentActivity() {
             WearApp(state, { check(state, it) }, { select(state, it) }, ::refresh, display) {
                 display = it
                 it.save(preferences)
+                updateShoppingTile()
             }
         }
     }
@@ -84,12 +83,7 @@ class WearMainActivity : ComponentActivity() {
         WearRepo.connection(Link.CHECKING)
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val buffer = dataClient.dataItems.await()
-                try {
-                    buffer.forEach { readSnapshot(dataClient, it, live = false) }
-                } finally {
-                    buffer.release()
-                }
+                dataClient.readCache()
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -110,21 +104,6 @@ class WearMainActivity : ComponentActivity() {
             }
             if (WearRepo.state.value.link == Link.CHECKING) WearRepo.connection(Link.OFFLINE)
         }
-    }
-
-    private suspend fun findPhone(): Node? {
-        val current = WearRepo.state.value.snapshot?.source
-        val phones = try {
-            capabilities.getCapability(WearPaths.PHONE, CapabilityClient.FILTER_REACHABLE).await().nodes
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            emptySet()
-        }
-        // Older phones don't advertise a capability. Only the harmless
-        // initial request can use this fallback. Writes require a source id.
-        val nodes = phones.ifEmpty { nodeClient.connectedNodes.await().toSet() }
-        return nodes.find { it.id == current } ?: nodes.find { it.isNearby } ?: nodes.firstOrNull()
     }
 
     private fun check(state: WatchState, item: WItem) {

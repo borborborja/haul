@@ -11,10 +11,30 @@ The Android app works locally and with a [self-hosted Haul server](../backend/DE
 5. To join someone else’s list, choose **Join another list**. Your previous list remains in the list switcher. To stop syncing, use **Disconnect** in Settings. You keep a local copy. The server list and its existing links stay unchanged. Syncing the copy again creates a separate list.
 6. On a connected list, check the cloud button for unsent changes and retry. Room stores pending work through offline restarts. On reconnection, a check-off can merge with someone else’s edit to a note. For edits to the same field, the server accepts the last write.
 
+## Product labels
+
+In **Settings → Other → View options**, turn off **Show who added each item**. This hides “Added by…” in all product layouts, including history. “Bought by…” remains visible. The preference is local to the device and never changes the list or another shopper’s settings.
+
+## Android home screen
+
+<p>
+  <img src="../assets/widget-ca.png" width="310" alt="Haul Shop widget with a shopping list and the purchase count" />
+  <img src="wear/src/main/res/drawable-ca-round-nodpi/tile_preview.png" width="215" alt="Haul Wear OS tile showing quantities and page controls" />
+</p>
+
+Long-press a free space on the home screen and choose **Widgets → Haul**. Pick a widget, then choose **Active list** or pin one saved list.
+
+- **Haul · Shop** shows what you still need. Tap an item to buy it. Tap the count or **Bought**, then a product, to put it back on the list.
+- **Haul · Checklist** keeps pending and bought items together. Tap a row to check or uncheck it.
+- **Haul · Progress** shows the count and progress bar. Tap it to open the list in Haul.
+
+Scroll through products and use the page buttons on long lists. When following the active list, tap its name to choose another list. Changing the active list also changes it on the phone and watch. A pinned widget keeps its own list. If it is inactive, tap **Make active on phone** before editing. Read-only links stay read-only.
+
 ## Wear OS
 
 Install the phone APK on Android 7+ and the Wear OS APK on a paired watch running Wear OS 3+ with Google Play services. Use matching signed builds from the [same release](https://github.com/borborborja/haul/releases/latest). Open Haul on the phone and then the watch.
 
+- **Add a tile.** Swipe from the watch face to the tiles, long-press a tile and tap **+**. Choose **Haul · Shopping list**. Tap a product to buy it, use the arrows to change pages, or tap the count to see and undo purchases. Tap the list name to switch lists on both devices. The tile uses the watch’s note and sorting options. It shows a saved list when the phone is unavailable and waits for phone confirmation before changing a product.
 - **Set up once on the phone.** Choose local mode or sign in to your server, then create or join lists. The watch finds the paired phone and uses Haul’s language, product order and preference for showing bought items inline. The phone keeps your account, server address and invite codes.
 - **Switch lists.** Tap **Change list** at the top of the watch. The picker shows each saved list and its last known progress. A list that has never been opened on the phone may need to load first. Selecting it opens it on both devices. Opening a list on the phone updates the watch too.
 - **Adjust the view.** Tap the sliders beside **Change list** or scroll down to **List display**. Choose compact rows, notes, A–Z order and how to show bought items. You can follow the phone, keep them in place, move them to the end or hide them. **Show bought** lets you undo a purchase. The watch remembers these preferences independently. **Reset view** restores the defaults.

@@ -48,6 +48,7 @@ fun ItemRow(
     item: ShopItem,
     mode: AppMode,
     categoryIcon: String,
+    showAddedBy: Boolean,
     compact: Boolean,
     canEdit: Boolean = true,
     canRemove: Boolean = true,
@@ -126,7 +127,7 @@ fun ItemRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                val attrib = attributionText(item, t)
+                val attrib = attributionText(item, t, showAddedBy)
                 if (attrib.isNotBlank()) {
                     Text(
                         text = attrib,
@@ -164,6 +165,7 @@ fun ItemRow(
 fun GridItemCard(
     item: ShopItem,
     categoryIcon: String,
+    showAddedBy: Boolean,
     enabled: Boolean = true,
     onEdit: (() -> Unit)? = null,
     onToggle: () -> Unit,
@@ -195,7 +197,7 @@ fun GridItemCard(
             if (onEdit != null) {
                 androidx.compose.material3.TextButton(onClick = onEdit) { Text(productStrings().edit) }
             }
-            val attrib = attributionText(item, LocalStrings.current)
+            val attrib = attributionText(item, LocalStrings.current, showAddedBy)
             if (attrib.isNotBlank()) {
                 Text(
                     attrib,
@@ -211,8 +213,8 @@ fun GridItemCard(
 }
 
 /** "Bought by X" for a checked item, else "Added by Y"; "" when unknown. */
-private fun attributionText(item: ShopItem, t: com.bor_devs.shoplist.ui.i18n.Strings): String = when {
+internal fun attributionText(item: ShopItem, t: com.bor_devs.shoplist.ui.i18n.Strings, showAddedBy: Boolean): String = when {
     item.checked && item.checkedBy.isNotBlank() && item.checkedBy != "Guest" -> t.boughtByLabel.replace("{x}", item.checkedBy)
-    item.addedBy.isNotBlank() && item.addedBy != "Guest" -> t.addedByLabel.replace("{x}", item.addedBy)
+    showAddedBy && item.addedBy.isNotBlank() && item.addedBy != "Guest" -> t.addedByLabel.replace("{x}", item.addedBy)
     else -> ""
 }

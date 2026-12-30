@@ -5,7 +5,7 @@ import {
     fetchSnapshot, checkItem, addItem, removeItem, ShareApiError,
     type ShareSnapshot, type ShareItem, type ShareCategory, type ShareMode,
 } from './shareApi';
-import { attribution } from '../shared/attribution';
+import { attribution, useProductLabels } from '../shared/attribution';
 
 // Share-specific labels (the rest reuse the app's UIDict via tt(lang)). Only
 // es/ca/en are spelled out; any other UI language falls back to English.
@@ -34,6 +34,7 @@ export default function ShareView() {
     const pickLang = (l: Lang) => { setLang(l); try { localStorage.setItem('haul-share-lang', l); } catch { /* ignore */ } };
     const t = tt(lang);
     const L = shareL(lang);
+    const { showAddedBy, setShowAddedBy } = useProductLabels();
 
     const [snap, setSnap] = useState<ShareSnapshot | null>(null);
     const [items, setItems] = useState<ShareItem[]>([]);
@@ -286,7 +287,7 @@ export default function ShareView() {
                                 </div>
                                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                                     {g.items.map((it) => (
-                                        <ShareItemRow key={it.id} it={it} canCheck={canCheck} canEdit={canEdit}
+                                        <ShareItemRow key={it.id} it={it} credit={attribution(it, t, showAddedBy)} canCheck={canCheck} canEdit={canEdit}
                                             busy={busyItems.has(it.id)} onToggle={toggle} onRemove={remove} t={t} />
                                     ))}
                                 </div>
@@ -295,6 +296,13 @@ export default function ShareView() {
                     })
                 )}
 
+                {items.some(it => it.addedBy && it.addedBy !== 'Guest') && (
+                    <label style={{ minHeight: 44, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: 14 }}>
+                        <input type="checkbox" checked={showAddedBy} onChange={e => setShowAddedBy(e.target.checked)}
+                            style={{ accentColor: MINT, height: 18, width: 18 }} />
+                        {t.showAddedBy}
+                    </label>
+                )}
                 <footer style={{ textAlign: 'center', marginTop: 30, fontSize: 12, opacity: 0.55 }}>
                     {installPrompt && (
                         <div style={{ marginBottom: 12 }}>
@@ -328,8 +336,8 @@ export default function ShareView() {
 }
 
 
-function ShareItemRow({ it, canCheck, canEdit, busy, onToggle, onRemove, t }: {
-    it: ShareItem; canCheck: boolean; canEdit: boolean; busy: boolean;
+function ShareItemRow({ it, credit, canCheck, canEdit, busy, onToggle, onRemove, t }: {
+    it: ShareItem; credit: string; canCheck: boolean; canEdit: boolean; busy: boolean;
     onToggle: (id: string, checked: boolean) => Promise<void>;
     onRemove: (id: string) => Promise<void>;
     t: ReturnType<typeof tt>;
@@ -350,7 +358,7 @@ function ShareItemRow({ it, canCheck, canEdit, busy, onToggle, onRemove, t }: {
                 <div style={{ fontWeight: 600, fontSize: 15, textDecoration: it.checked ? 'line-through' : 'none' }}>{it.name}</div>
                 {it.quantity && <div style={{ fontSize: 12, opacity: 0.7 }}>{t.quantity}: {it.quantity}</div>}
                 {it.note && <div style={{ fontSize: 12, opacity: 0.5 }}>{it.note}</div>}
-                {attribution(it, t) && <div style={{ fontSize: 12, color: MINT, fontWeight: 600 }}>{attribution(it, t)}</div>}
+                {credit && <div style={{ fontSize: 12, color: MINT, fontWeight: 600 }}>{credit}</div>}
             </div>
             {canEdit && (
                 <button disabled={busy} onClick={(e) => { e.stopPropagation(); onRemove(it.id); }} aria-label="remove" style={{ border: 'none', background: 'transparent', color: 'rgba(6,35,26,0.3)', cursor: 'pointer', fontSize: 18, lineHeight: 1, padding: 4 }}>×</button>

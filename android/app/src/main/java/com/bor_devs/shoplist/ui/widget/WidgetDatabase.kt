@@ -1,7 +1,6 @@
 package com.bor_devs.shoplist.ui.widget
 
 import android.content.Context
-import com.bor_devs.shoplist.data.local.AppDatabase
 import com.bor_devs.shoplist.data.prefs.SettingsDataStore
 import com.bor_devs.shoplist.data.repo.ShopRepository
 import dagger.hilt.EntryPoint
@@ -21,7 +20,6 @@ import dagger.hilt.components.SingletonComponent
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface WidgetEntryPoint {
-    fun appDatabase(): AppDatabase
     fun settingsDataStore(): SettingsDataStore
     fun shopRepository(): ShopRepository
 }
@@ -30,11 +28,6 @@ private fun entryPoint(context: Context): WidgetEntryPoint =
     EntryPointAccessors.fromApplication(context.applicationContext, WidgetEntryPoint::class.java)
 
 object WidgetDatabase {
-    fun get(context: Context): AppDatabase = entryPoint(context).appDatabase()
     fun settings(context: Context): SettingsDataStore = entryPoint(context).settingsDataStore()
     fun repository(context: Context): ShopRepository = entryPoint(context).shopRepository()
 }
-
-/** Read the list name from the app's shared DataStore. */
-suspend fun getListName(context: Context): String? =
-    runCatching { entryPoint(context).settingsDataStore().snapshot().listName }.getOrNull()

@@ -38,4 +38,8 @@
     <string name="show_bought">खरीदे हुए दिखाएँ</string>
     <string name="reset_display">दृश्य रीसेट करें</string>
     <string name="add_on_phone">फ़ोन पर और सूचियाँ जोड़ें</string>
+    <string name="tile_name">Haul · खरीदारी सूची</string>
+    <string name="tile_previous">पिछला पृष्ठ</string>
+    <string name="tile_next">अगला पृष्ठ</string>
+    <string name="tile_switch">फ़ोन पर भी</string>
 </resources>

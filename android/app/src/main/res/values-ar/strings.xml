@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · التسوّق</string>
+    <string name="widget_list_name">Haul · القائمة</string>
+    <string name="widget_progress_name">Haul · التقدّم</string>
+    <string name="widget_shop_description">حدّد ما اشتريته أو أعده إلى القائمة من المشتريات.</string>
+    <string name="widget_list_description">مرّر القائمة لتحديد المنتجات أو إلغاء تحديدها.</string>
+    <string name="widget_progress_description">اضغط على تقدّم التسوّق لفتح القائمة.</string>
+    <string name="widget_config">ما القائمة التي تريد عرضها في الأداة؟</string>
+    <string name="widget_follow">القائمة الحالية</string>
+    <string name="widget_follow_hint">اعرض القائمة المستخدمة على الهاتف.</string>
+    <string name="widget_pinned_hint">أو ثبّت قائمة</string>
+    <string name="widget_local">محلية</string>
+    <string name="widget_synced">متزامنة</string>
+    <string name="widget_lists">تبديل القائمة</string>
+    <string name="widget_lists_hint">ستتغيّر القائمة على الهاتف أيضًا</string>
+    <string name="widget_activate">تفعيل على الهاتف</string>
+    <string name="widget_refresh">تحديث</string>
+    <string name="widget_unavailable">تم حذف هذه القائمة.</string>
+    <string name="widget_empty">القائمة فارغة</string>
+    <string name="widget_read_only">للقراءة فقط</string>
+    <string name="widget_waiting">جارٍ التحميل…</string>
+    <string name="widget_offline">بلا اتصال</string>
+    <string name="widget_pending">للشراء</string>
+    <string name="widget_bought">تم شراؤه</string>
+    <string name="widget_check">تحديد كمشترى</string>
+    <string name="widget_undo">إعادة إلى القائمة</string>
+    <string name="widget_done">تم شراء كل شيء</string>
+    <string name="widget_back">رجوع</string>
+    <string name="widget_next">التالي</string>
+    <string name="widget_previous">السابق</string>
+    <string name="widget_open">فتح Haul</string>
+    <string name="widget_example_list">التسوّق</string>
+    <string name="widget_example_fruit">تفاح</string>
+    <string name="widget_example_milk">حليب</string>
+</resources>

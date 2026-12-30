@@ -3,6 +3,7 @@ import { ChevronLeft, Download, Upload, RotateCcw } from 'lucide-react';
 import SharingSettings from '../shared/SharingActions';
 import AvatarPicker from '../shared/AvatarPicker';
 import { useShopStore } from '../../store/shopStore';
+import { useProductLabels } from '../shared/attribution';
 import { useHaulModel } from '../shared/model';
 import { useProductFlow } from '../shared/productFlowContext';
 import CatalogManagement from '../shared/CatalogManagement';
@@ -19,6 +20,7 @@ const monoLabel = { fontFamily: FONT_MONO, fontSize: 10.5, letterSpacing: '.12em
 
 export default function SettingsScreen({ onClose }: { onClose: () => void }) {
     const m = useHaulModel();
+    const { showAddedBy, setShowAddedBy } = useProductLabels();
     const t = m.t;
     const {
         theme, lang, setTheme, setLang, langManual, setLangManual, auth,
@@ -47,7 +49,7 @@ export default function SettingsScreen({ onClose }: { onClose: () => void }) {
         </div>
     );
     const Row = ({ label, on, onClick, last }: { label: string; on: boolean; onClick: () => void; last?: boolean }) => (
-        <button onClick={onClick} style={{ width: '100%', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer', padding: '15px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: last ? 'none' : '1px solid var(--line)' }}>
+        <button onClick={onClick} aria-pressed={on} style={{ width: '100%', textAlign: 'left', border: 'none', background: 'transparent', cursor: 'pointer', padding: '15px 16px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderBottom: last ? 'none' : '1px solid var(--line)' }}>
             <span style={{ fontSize: 14.5, color: 'var(--text)', fontWeight: 500 }}>{label}</span>
             <Toggle on={on} />
         </button>
@@ -145,6 +147,7 @@ export default function SettingsScreen({ onClose }: { onClose: () => void }) {
                         <div style={{ ...monoLabel, marginBottom: 11 }}>{t.viewOptions}</div>
                         <div style={{ background: 'var(--surface)', borderRadius: 16, overflow: 'hidden', border: '1px solid var(--line)', marginBottom: 24 }}>
                             <Row label={t.completedInline} on={showCompletedInline} onClick={() => setShowCompletedInline(!showCompletedInline)} />
+                            <Row label={t.showAddedBy} on={showAddedBy} onClick={() => setShowAddedBy(!showAddedBy)} />
                             <Row label={t.autocleanItems} on={autoClearEnabled} onClick={() => setAutoClearEnabled(!autoClearEnabled)} last />
                         </div>
 

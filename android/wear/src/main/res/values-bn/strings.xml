@@ -38,4 +38,8 @@
     <string name="show_bought">কেনা পণ্য দেখান</string>
     <string name="reset_display">ভিউ রিসেট করুন</string>
     <string name="add_on_phone">ফোনে আরও তালিকা যোগ করুন</string>
+    <string name="tile_name">Haul · কেনাকাটার তালিকা</string>
+    <string name="tile_previous">আগের পৃষ্ঠা</string>
+    <string name="tile_next">পরের পৃষ্ঠা</string>
+    <string name="tile_switch">ফোনেও বদলাবে</string>
 </resources>

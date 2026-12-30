@@ -37,7 +37,6 @@ import com.bor_devs.shoplist.domain.Category
 import com.bor_devs.shoplist.domain.DefaultCatalog
 import com.bor_devs.shoplist.domain.ShopItem
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
-import com.bor_devs.shoplist.ui.i18n.systemLang
 import com.bor_devs.shoplist.ui.theme.categoryColor
 
 @Composable

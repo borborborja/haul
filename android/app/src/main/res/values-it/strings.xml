@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · Spesa</string>
+    <string name="widget_list_name">Haul · Lista</string>
+    <string name="widget_progress_name">Haul · Progresso</string>
+    <string name="widget_shop_description">Spunta i prodotti da comprare o recuperali da Acquistati.</string>
+    <string name="widget_list_description">Scorri la lista e tocca i prodotti per spuntarli o rimetterli in lista.</string>
+    <string name="widget_progress_description">Tocca il riepilogo della spesa per aprire la lista.</string>
+    <string name="widget_config">Quale lista vuoi vedere nel widget?</string>
+    <string name="widget_follow">Lista attiva</string>
+    <string name="widget_follow_hint">Segui la lista che usi sul telefono.</string>
+    <string name="widget_pinned_hint">Oppure fissa una lista</string>
+    <string name="widget_local">Locale</string>
+    <string name="widget_synced">Sincronizzata</string>
+    <string name="widget_lists">Cambia lista</string>
+    <string name="widget_lists_hint">Cambia la lista anche sul telefono</string>
+    <string name="widget_activate">Attiva sul telefono</string>
+    <string name="widget_refresh">Aggiorna</string>
+    <string name="widget_unavailable">Questa lista è stata rimossa.</string>
+    <string name="widget_empty">La lista è vuota</string>
+    <string name="widget_read_only">Sola lettura</string>
+    <string name="widget_waiting">Caricamento…</string>
+    <string name="widget_offline">Offline</string>
+    <string name="widget_pending">Da comprare</string>
+    <string name="widget_bought">Acquistati</string>
+    <string name="widget_check">Segna come acquistato</string>
+    <string name="widget_undo">Rimetti in lista</string>
+    <string name="widget_done">Tutto comprato</string>
+    <string name="widget_back">Indietro</string>
+    <string name="widget_next">Avanti</string>
+    <string name="widget_previous">Indietro</string>
+    <string name="widget_open">Apri Haul</string>
+    <string name="widget_example_list">Spesa</string>
+    <string name="widget_example_fruit">Mele</string>
+    <string name="widget_example_milk">Latte</string>
+</resources>

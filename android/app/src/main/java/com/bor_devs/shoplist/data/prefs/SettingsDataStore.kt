@@ -41,6 +41,7 @@ class SettingsDataStore @Inject constructor(
         val APP_MODE = stringPreferencesKey("app_mode")
         val VIEW_MODE = stringPreferencesKey("view_mode")
         val SORT_ORDER = stringPreferencesKey("sort_order")
+        val SHOW_ADDED_BY = booleanPreferencesKey("show_added_by")
         val SHOW_COMPLETED_INLINE = booleanPreferencesKey("show_completed_inline")
         val NOTIFY_ADD = booleanPreferencesKey("notify_add")
         val NOTIFY_CHECK = booleanPreferencesKey("notify_check")
@@ -83,6 +84,7 @@ class SettingsDataStore @Inject constructor(
             appMode = runCatching { AppMode.valueOf(p[Keys.APP_MODE] ?: "PLANNING") }.getOrDefault(AppMode.PLANNING),
             viewMode = runCatching { ViewMode.valueOf(p[Keys.VIEW_MODE] ?: "LIST") }.getOrDefault(ViewMode.LIST),
             sortOrder = runCatching { SortOrder.valueOf(p[Keys.SORT_ORDER] ?: "CATEGORY") }.getOrDefault(SortOrder.CATEGORY),
+            showAddedBy = p[Keys.SHOW_ADDED_BY] ?: true,
             showCompletedInline = p[Keys.SHOW_COMPLETED_INLINE] ?: false,
             notifyOnAdd = p[Keys.NOTIFY_ADD] ?: true,
             notifyOnCheck = p[Keys.NOTIFY_CHECK] ?: true,
@@ -131,6 +133,7 @@ class SettingsDataStore @Inject constructor(
     suspend fun setAppMode(mode: AppMode) = edit { it[Keys.APP_MODE] = mode.name }
     suspend fun setViewMode(mode: ViewMode) = edit { it[Keys.VIEW_MODE] = mode.name }
     suspend fun setSortOrder(order: SortOrder) = edit { it[Keys.SORT_ORDER] = order.name }
+    suspend fun setShowAddedBy(v: Boolean) = edit { it[Keys.SHOW_ADDED_BY] = v }
     suspend fun setShowCompletedInline(v: Boolean) = edit { it[Keys.SHOW_COMPLETED_INLINE] = v }
     suspend fun setNotifyOnAdd(v: Boolean) = edit { it[Keys.NOTIFY_ADD] = v }
     suspend fun setNotifyOnCheck(v: Boolean) = edit { it[Keys.NOTIFY_CHECK] = v }
@@ -221,6 +224,7 @@ data class Settings(
     val viewMode: ViewMode,
     val sortOrder: SortOrder,
     val showCompletedInline: Boolean,
+    val showAddedBy: Boolean = true,
     val notifyOnAdd: Boolean,
     val notifyOnCheck: Boolean,
     val autoClearEnabled: Boolean,

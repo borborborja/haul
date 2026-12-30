@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · Einkaufen</string>
+    <string name="widget_list_name">Haul · Liste</string>
+    <string name="widget_progress_name">Haul · Fortschritt</string>
+    <string name="widget_shop_description">Artikel abhaken oder unter „Gekauft“ zurückholen.</string>
+    <string name="widget_list_description">Durch die Liste scrollen und Artikel an- oder abhaken.</string>
+    <string name="widget_progress_description">Auf den Einkaufsfortschritt tippen, um die Liste zu öffnen.</string>
+    <string name="widget_config">Welche Liste soll das Widget zeigen?</string>
+    <string name="widget_follow">Aktive Liste</string>
+    <string name="widget_follow_hint">Die aktuelle Liste auf dem Smartphone anzeigen.</string>
+    <string name="widget_pinned_hint">Oder eine Liste anheften</string>
+    <string name="widget_local">Lokal</string>
+    <string name="widget_synced">Synchronisiert</string>
+    <string name="widget_lists">Liste wechseln</string>
+    <string name="widget_lists_hint">Wechselt auch die Liste auf dem Smartphone</string>
+    <string name="widget_activate">Auf dem Handy aktivieren</string>
+    <string name="widget_refresh">Aktualisieren</string>
+    <string name="widget_unavailable">Diese Liste wurde gelöscht.</string>
+    <string name="widget_empty">Die Liste ist leer</string>
+    <string name="widget_read_only">Schreibgeschützt</string>
+    <string name="widget_waiting">Wird geladen…</string>
+    <string name="widget_offline">Offline</string>
+    <string name="widget_pending">Offen</string>
+    <string name="widget_bought">Gekauft</string>
+    <string name="widget_check">Als gekauft markieren</string>
+    <string name="widget_undo">Zurück auf die Liste</string>
+    <string name="widget_done">Alles gekauft</string>
+    <string name="widget_back">Zurück</string>
+    <string name="widget_next">Weiter</string>
+    <string name="widget_previous">Zurück</string>
+    <string name="widget_open">Haul öffnen</string>
+    <string name="widget_example_list">Einkauf</string>
+    <string name="widget_example_fruit">Äpfel</string>
+    <string name="widget_example_milk">Milch</string>
+</resources>

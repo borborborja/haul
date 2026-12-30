@@ -69,6 +69,7 @@ import com.bor_devs.shoplist.domain.SyncHistoryItem
 import com.bor_devs.shoplist.domain.SyncState
 import com.bor_devs.shoplist.ui.widget.WidgetUpdater
 import com.bor_devs.shoplist.util.NotificationHelper
+import com.bor_devs.shoplist.ui.i18n.effectiveLanguage
 import com.bor_devs.shoplist.wear.PhoneLists
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -341,13 +342,13 @@ class ShopRepository @Inject constructor(
         // A newly invited list, a deletion or a preference change can leave
         // the active rows untouched. Publish a coherent view after each burst.
         scope.launch {
-            val lists = prefs.data.map { PhoneLists.from(it) }.distinctUntilChanged()
-            val connection = combine(_isGuest, _shareMode, _sync.map { it.transport }.distinctUntilChanged()) {
-                guest, mode, transport -> Triple(guest, mode, transport)
-            }
+            val lists = prefs.data.map { PhoneLists.from(it, it.effectiveLanguage(context)) }.distinctUntilChanged()
+            val access = _sync.map { it.transport to it.accessDenied }.distinctUntilChanged()
+            val connection = combine(_isGuest, _shareMode, access, _sessionExpired) { _, _, _, _ -> Unit }
             combine(items, _listName, lists, connection) { _, _, _, _ -> Unit }
                 .conflate().collect {
                     delay(100)
+                    notifyWidgets()
                     publishWearSnapshot(force = false)
                 }
         }
@@ -549,19 +550,28 @@ class ShopRepository @Inject constructor(
         if (text.isNotEmpty()) createProduct(text, category ?: DefaultCatalog.guessCategory(text))
     }
 
-    internal suspend fun wearSnapshot() = listLock.withLock {
-        val settings = PhoneLists.from(prefs.snapshot())
-        settings.snapshot(_listName.value, itemDao.getAll().map { it.toDomain() }, _isGuest.value,
-            _shareMode.value, _sync.value.transport)
+    /** The home screen and watch must see the same list id, permissions and rows, even during a switch. */
+    internal suspend fun shoppingSnapshot() = listLock.withLock {
+        val s = prefs.snapshot()
+        val snapshot = PhoneLists.from(s, s.effectiveLanguage(context)).snapshot(_listName.value, itemDao.getAll().map { it.toDomain() },
+            _isGuest.value, _shareMode.value, _sync.value.transport)
+        if (s.activeList?.deviceOnly == false && (_sync.value.accessDenied || _sessionExpired.value)) {
+            snapshot.copy(canCheck = false)
+        } else snapshot
     }
 
     suspend fun publishWearSnapshot(force: Boolean = true) = wearLock.withLock {
-        wearBridge.pushSnapshot(wearSnapshot(), force)
+        wearBridge.pushSnapshot(shoppingSnapshot(), force)
     }
 
     fun toggleCheck(id: String, desired: Boolean? = null, expectedListId: String? = null) = scope.launch {
       listLock.withLock {
-        if (expectedListId != null && prefs.snapshot().activeListId != expectedListId) return@launch
+        if (expectedListId != null) {
+            val s = prefs.snapshot()
+            if (s.activeListId != expectedListId ||
+                s.activeList?.deviceOnly == false && (_sync.value.accessDenied || _sessionExpired.value) ||
+                s.activeList?.role == "guest" && guestToken() == null) return@launch
+        }
         val current = itemDao.getByHandle(id) ?: return@launch
         if (desired != null && (!current.inList || current.checked == desired)) return@launch
         guestToken()?.let { token ->

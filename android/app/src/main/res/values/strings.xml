@@ -1,7 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Haul</string>
-    <string name="widget_list_description">Shopping list with checkboxes. Check off items as you shop.</string>
-    <string name="widget_progress_description">Shopping progress at a glance. Tap to open the full list.</string>
-    <string name="widget_shop_description">Shop mode: progress and items left to buy. Tap an item to mark it bought.</string>
+    <string name="app_name" translatable="false">Haul</string>
+    <string name="widget_shop_name">Haul · Shop</string>
+    <string name="widget_list_name">Haul · Checklist</string>
+    <string name="widget_progress_name">Haul · Progress</string>
+    <string name="widget_shop_description">Check off pending items or bring them back from Bought.</string>
+    <string name="widget_list_description">Scroll through the list and check or uncheck items.</string>
+    <string name="widget_progress_description">Shopping progress. Tap to open this list.</string>
+    <string name="widget_config">Which list should this widget show?</string>
+    <string name="widget_follow">Active list</string>
+    <string name="widget_follow_hint">Follow the list on your phone.</string>
+    <string name="widget_pinned_hint">Or pin a list</string>
+    <string name="widget_local">Local</string>
+    <string name="widget_synced">Synced</string>
+    <string name="widget_lists">Change list</string>
+    <string name="widget_lists_hint">Also switches the list on your phone</string>
+    <string name="widget_activate">Make active on phone</string>
+    <string name="widget_refresh">Refresh list</string>
+    <string name="widget_unavailable">This list was removed.</string>
+    <string name="widget_empty">The list is empty</string>
+    <string name="widget_read_only">Read only</string>
+    <string name="widget_waiting">Loading list…</string>
+    <string name="widget_offline">Offline</string>
+    <string name="widget_pending">To buy</string>
+    <string name="widget_bought">Bought</string>
+    <string name="widget_check">Mark as bought</string>
+    <string name="widget_undo">Return to list</string>
+    <string name="widget_done">All bought</string>
+    <string name="widget_back">Back</string>
+    <string name="widget_next">Next</string>
+    <string name="widget_previous">Previous</string>
+    <string name="widget_open">Open Haul</string>
+    <string name="widget_example_list">Groceries</string>
+    <string name="widget_example_fruit">Apples</string>
+    <string name="widget_example_milk">Milk</string>
+    <string name="widget_example_progress" translatable="false">2/5</string>
 </resources>

@@ -39,4 +39,8 @@
     <string name="show_bought">Show bought</string>
     <string name="reset_display">Reset view</string>
     <string name="add_on_phone">Add more lists on your phone</string>
+    <string name="tile_name">Haul · Shopping list</string>
+    <string name="tile_previous">Previous page</string>
+    <string name="tile_next">Next page</string>
+    <string name="tile_switch">Also on phone</string>
 </resources>

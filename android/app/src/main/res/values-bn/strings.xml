@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_shop_name">Haul · কেনাকাটা</string>
+    <string name="widget_list_name">Haul · তালিকা</string>
+    <string name="widget_progress_name">Haul · অগ্রগতি</string>
+    <string name="widget_shop_description">কেনা জিনিসে টিক দিন বা তা তালিকায় ফেরান।</string>
+    <string name="widget_list_description">তালিকায় স্ক্রল করে টিক দিন বা তুলে নিন।</string>
+    <string name="widget_progress_description">তালিকা খুলতে কেনাকাটার অগ্রগতিতে ট্যাপ করুন।</string>
+    <string name="widget_config">উইজেটে কোন তালিকা দেখাবেন?</string>
+    <string name="widget_follow">চলতি তালিকা</string>
+    <string name="widget_follow_hint">ফোনে চালু থাকা তালিকা দেখান।</string>
+    <string name="widget_pinned_hint">অথবা একটি তালিকা পিন করুন</string>
+    <string name="widget_local">স্থানীয়</string>
+    <string name="widget_synced">সিঙ্ক করা হয়েছে</string>
+    <string name="widget_lists">তালিকা বদলান</string>
+    <string name="widget_lists_hint">ফোনেও তালিকা বদলাবে</string>
+    <string name="widget_activate">ফোনে চালু করুন</string>
+    <string name="widget_refresh">রিফ্রেশ করুন</string>
+    <string name="widget_unavailable">এই তালিকা মুছে ফেলা হয়েছে।</string>
+    <string name="widget_empty">তালিকা খালি</string>
+    <string name="widget_read_only">শুধু পড়া যাবে</string>
+    <string name="widget_waiting">লোড হচ্ছে…</string>
+    <string name="widget_offline">অফলাইন</string>
+    <string name="widget_pending">কিনতে হবে</string>
+    <string name="widget_bought">কেনা হয়েছে</string>
+    <string name="widget_check">কেনা হয়েছে হিসেবে চিহ্নিত করুন</string>
+    <string name="widget_undo">তালিকায় ফেরান</string>
+    <string name="widget_done">সব কেনা হয়েছে</string>
+    <string name="widget_back">ফিরুন</string>
+    <string name="widget_next">পরবর্তী</string>
+    <string name="widget_previous">আগের</string>
+    <string name="widget_open">Haul খুলুন</string>
+    <string name="widget_example_list">বাজার</string>
+    <string name="widget_example_fruit">আপেল</string>
+    <string name="widget_example_milk">দুধ</string>
+</resources>

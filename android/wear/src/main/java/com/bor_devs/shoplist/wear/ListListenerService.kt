@@ -1,5 +1,6 @@
 package com.bor_devs.shoplist.wear
 
+import com.google.android.gms.wearable.CapabilityInfo
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
@@ -41,10 +42,15 @@ internal suspend fun readSnapshot(client: DataClient, item: DataItem, live: Bool
 }
 
 class ListListenerService : WearableListenerService() {
+    override fun onCapabilityChanged(info: CapabilityInfo) {
+        if (info.name == WearPaths.PHONE) updateShoppingTile()
+    }
+
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         val client = Wearable.getDataClient(this)
         // WearableListenerService dispatches on a worker looper. Finish the
         // bounded asset read before the service releases the event buffer.
+        val before = WearRepo.state.value.snapshot
         runBlocking {
             dataEvents.forEach { event ->
                 val item = event.dataItem
@@ -53,5 +59,6 @@ class ListListenerService : WearableListenerService() {
                 else if (event.type == DataEvent.TYPE_DELETED) WearRepo.clear(item.uri.host)
             }
         }
+        if (WearRepo.state.value.snapshot !== before) updateShoppingTile()
     }
 }

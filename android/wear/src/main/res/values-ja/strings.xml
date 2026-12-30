@@ -38,4 +38,8 @@
     <string name="show_bought">購入済みを表示</string>
     <string name="reset_display">表示をリセット</string>
     <string name="add_on_phone">スマホでリストを追加できます</string>
+    <string name="tile_name">Haul · 買い物リスト</string>
+    <string name="tile_previous">前のページ</string>
+    <string name="tile_next">次のページ</string>
+    <string name="tile_switch">スマホでも開く</string>
 </resources>

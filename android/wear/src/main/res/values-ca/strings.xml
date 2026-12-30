@@ -38,4 +38,8 @@
     <string name="show_bought">Mostra els comprats</string>
     <string name="reset_display">Restableix la vista</string>
     <string name="add_on_phone">Afegeix més llistes al mòbil</string>
+    <string name="tile_name">Haul · Compra</string>
+    <string name="tile_previous">Pàgina anterior</string>
+    <string name="tile_next">Pàgina següent</string>
+    <string name="tile_switch">També al mòbil</string>
 </resources>

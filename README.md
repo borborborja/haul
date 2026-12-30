@@ -33,7 +33,8 @@ Haul is one product across three clients sharing a single backend: a responsive 
 - **Offline-first** — works without signal; changes sync when you reconnect.
 - **Views** — list, compact and grid; **auto-clean** of bought items.
 - **Light & Dark** themes, **15 languages** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
-- **Android home-screen widgets**, including a Shop-mode widget.
+- **Product labels** — turn off **Show who added each item** under **Settings → Other → View options**. You still see who bought it. This preference stays on this device or browser.
+- **Shop without opening Haul** — add **Haul · Shop** on Android or the **Haul** tile on Wear OS. Tap a product to check it off. Tap the count to see what you bought and undo a purchase. When following the active list, tap its name to switch lists on both devices.
 - **Wear OS** — install both APKs from the [same release](https://github.com/borborborja/haul/releases/latest). **Change list** switches both devices. Under **List display**, choose compact rows, notes, A–Z order and where to show bought items. These settings stay on the watch. Browse saved copies offline.
 
 ### Get it
@@ -68,7 +69,8 @@ Haul és un sol producte amb tres clients que comparteixen un backend: una **app
 - **Offline-first** — funciona sense cobertura; els canvis se sincronitzen en reconnectar.
 - **Vistes** — llista, compacta i graella; **autoneteja** dels productes comprats.
 - Temes **Clar i Fosc**, **15 idiomes** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
-- **Widgets** per a la pantalla d'inici d'Android, inclòs un widget de mode compra.
+- **Autoria dels productes** — a **Ajustos → Altres → Opcions de vista**, desactiva **Mostra qui ha afegit cada producte**. Continuaràs veient qui l’ha comprat. L’opció es desa a cada dispositiu o navegador.
+- **Compra sense obrir Haul** — afegeix el giny **Haul · Compra** a Android o la fitxa de **Haul** a Wear OS. Toca un producte per marcar-lo i el comptador per consultar els comprats i desfer una compra. Si segueixes la llista activa, toca’n el nom per canviar-la als dos dispositius.
 - **Wear OS** — instal·la els dos APK de la [mateixa versió](https://github.com/borborborja/haul/releases/latest). Toca **Canvia de llista** per obrir la llista que triïs als dos dispositius. A **Opcions de vista** pots triar la vista compacta, les notes, l’ordre alfabètic i on mostrar els comprats. Aquests ajustos es desen al rellotge. Sense connexió, pots consultar les còpies desades.
 
 ### Com obtenir-lo
@@ -95,7 +97,8 @@ Haul es un único producto con tres clientes que comparten un backend: una **app
 - **Offline-first** — funciona sin cobertura; los cambios se sincronizan al reconectar.
 - **Vistas** — lista, compacta y cuadrícula; **autolimpieza** de lo comprado.
 - Temas **Claro y Oscuro**, **15 idiomas** (EN, ES, CA, ZH, HI, AR, PT, BN, RU, JA, DE, FR, KO, IT, TR).
-- **Widgets** para la pantalla de inicio de Android, incluido un widget de modo compra.
+- **Autoría de los productos** — desactiva **Mostrar quién añadió cada producto** en **Ajustes → Otros → Opciones de vista**. Seguirás viendo quién lo compró. La opción se guarda en cada dispositivo o navegador.
+- **Compra sin abrir Haul** — añade el widget **Haul · Compra** en Android o la tarjeta de **Haul** en Wear OS. Toca un producto para marcarlo y el contador para consultar los comprados y deshacer una compra. Si sigues la lista activa, toca el nombre para cambiarla en ambos dispositivos.
 - **Wear OS** — instala los dos APK de la [misma versión](https://github.com/borborborja/haul/releases/latest). Pulsa **Cambiar de lista** para abrir la lista elegida en ambos dispositivos. En **Opciones de vista** puedes elegir la vista compacta, las notas, el orden alfabético y dónde mostrar los productos comprados. Estos ajustes se guardan en el reloj. Sin conexión, puedes consultar las copias guardadas.
 
 ### Cómo obtenerlo

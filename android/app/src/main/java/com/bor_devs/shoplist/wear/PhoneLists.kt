@@ -9,7 +9,6 @@ import com.bor_devs.shoplist.domain.ShopItem
 import com.bor_devs.shoplist.domain.SortOrder
 import com.bor_devs.shoplist.domain.Transport
 import com.bor_devs.shoplist.ui.i18n.stringsFor
-import com.bor_devs.shoplist.ui.i18n.systemLang
 
 /** Only these settings invalidate the watch. Never serialize Settings or SavedList. */
 internal data class PhoneLists(
@@ -68,7 +67,7 @@ internal data class PhoneLists(
     }
 
     companion object {
-        fun from(settings: Settings) = PhoneLists(settings.activeListId, settings.lists, settings.listCaches,
-            settings.appLang?.let { Lang.from(it) } ?: systemLang(), settings.sortOrder, settings.showCompletedInline)
+        fun from(settings: Settings, language: Lang) = PhoneLists(settings.activeListId, settings.lists, settings.listCaches,
+            language, settings.sortOrder, settings.showCompletedInline)
     }
 }

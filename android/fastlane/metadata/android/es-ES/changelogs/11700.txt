@@ -1,0 +1,3 @@
+Oculta «Añadido por…» en Ajustes → Otros → Opciones de vista. «Comprado por…» sigue visible.
+Añade el widget Haul · Compra en Android o la tarjeta de Wear OS para marcar productos y deshacer compras sin abrir la aplicación.
+Toca el nombre de la lista para cambiarla en el móvil y el reloj.

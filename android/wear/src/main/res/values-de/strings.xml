@@ -38,4 +38,8 @@
     <string name="show_bought">Gekaufte anzeigen</string>
     <string name="reset_display">Ansicht zurücksetzen</string>
     <string name="add_on_phone">Mehr Listen am Handy hinzufügen</string>
+    <string name="tile_name">Haul · Einkauf</string>
+    <string name="tile_previous">Vorherige Seite</string>
+    <string name="tile_next">Nächste Seite</string>
+    <string name="tile_switch">Auch am Handy</string>
 </resources>
