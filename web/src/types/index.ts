@@ -77,6 +77,20 @@ export type ViewMode = 'list' | 'compact' | 'grid';
 export type { Lang } from '../data/i18n';
 export type SettingsTab = 'account' | 'catalog' | 'other' | 'about';
 
+export interface DirectoryEntry {
+    id: string;
+    membershipId: string;
+    role: 'owner' | 'admin' | 'guest';
+    name: string;
+    emoji: string;
+}
+
+export interface Directory {
+    userId: string;
+    lists: DirectoryEntry[];
+    removed: string[];
+}
+
 export interface AuthState {
     // A permanent user account; a guest API token does not count as sign-in.
     isLoggedIn: boolean;

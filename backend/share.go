@@ -225,7 +225,7 @@ func publicSnapshot(e *core.RequestEvent) error {
 	}
 
 	return e.JSON(http.StatusOK, map[string]any{
-		"list":              map[string]string{"name": list.GetString("name")},
+		"list":              publicListDetails(list),
 		"mode":              list.GetString("share_mode"),
 		"items":             outItems,
 		"categories":        cats,

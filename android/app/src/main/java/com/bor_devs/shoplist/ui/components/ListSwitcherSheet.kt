@@ -5,12 +5,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
-import com.bor_devs.shoplist.ui.i18n.LocalAppLang
-import com.bor_devs.shoplist.ui.i18n.actions
+import com.bor_devs.shoplist.ui.i18n.listStrings
+import com.bor_devs.shoplist.data.prefs.ListScope
+import com.bor_devs.shoplist.data.repo.RemovalPlan
+import androidx.compose.runtime.key
+import androidx.compose.ui.text.style.TextOverflow
 import com.bor_devs.shoplist.ui.i18n.sharingStrings
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,7 +31,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -60,7 +59,6 @@ import androidx.compose.ui.unit.sp
 import com.bor_devs.shoplist.domain.SavedList
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
 
-private val SHEET_EMOJIS = listOf("🛒", "🏠", "🎉", "🏖️", "🍝", "🎄", "🧺", "🐣", "💼", "🍕", "🥗", "🎁")
 private val Mint = Color(0xFF10B981)
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,24 +69,38 @@ fun ListSwitcherSheet(
     counts: Map<String, Pair<Int, Int>>,
     onSwitch: (String) -> Unit,
     onCreate: (String, String) -> Unit,
-    onDelete: (String) -> Unit,
+    server: String,
+    userId: String?,
+    onPrepareRemoval: suspend (ListScope) -> RemovalPlan,
+    onDelete: suspend (RemovalPlan, Boolean) -> Unit,
     onJoinByCode: () -> Unit,
-    onRename: (() -> Unit)?,
+    onEdit: suspend (ListScope, SavedList, String?, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val t = LocalStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var removing by remember { mutableStateOf<SavedList?>(null) }
+    val labels = listStrings()
+    var removing by remember(server, userId) { mutableStateOf<SavedList?>(null) }
+    var editing by remember(server, userId) { mutableStateOf<SavedList?>(null) }
+    fun present(list: SavedList) = lists.any { it.id == list.id && it.recordId == list.recordId && it.deviceOnly == list.deviceOnly }
     var creating by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newEmoji by remember { mutableStateOf("🛒") }
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
-        removing?.let { list ->
-            AlertDialog(onDismissRequest = { removing = null }, title = { Text(list.name ?: t.myList) },
-                text = { Text(actions(LocalAppLang.current).removeList) },
-                confirmButton = { TextButton(onClick = { onDelete(list.id); removing = null }) { Text(t.delete) } },
-                dismissButton = { TextButton(onClick = { removing = null }) { Text(t.cancel) } })
+        removing?.takeIf(::present)?.let { list ->
+            val target = ListScope(server, userId, list.id, list.recordId)
+            key(target) {
+                val last = lists.all { it.id == list.id || !list.deviceOnly && !it.deviceOnly &&
+                    list.recordId != null && it.recordId == list.recordId }
+                RemoveListDialog(list, last, { onPrepareRemoval(target) }, onDelete) { removing = null }
+            }
+        }
+        editing?.takeIf(::present)?.let { list ->
+            val target = ListScope(server, userId, list.id, list.recordId)
+            key(target) {
+                EditListDialog(list, { name, emoji -> onEdit(target, list, name, emoji) }) { editing = null }
+            }
         }
         Column(Modifier.imePadding().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 28.dp)) {
             Text(
@@ -110,23 +122,30 @@ fun ListSwitcherSheet(
                         .clickable { onSwitch(l.id); onDismiss() },
                 ) {
                     Row(
-                        Modifier.padding(14.dp),
+                        Modifier.padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.surface),
-                            contentAlignment = Alignment.Center,
-                        ) { Text(l.emoji, fontSize = 20.sp) }
-                        Spacer(Modifier.width(13.dp))
+                        val editable = l.role != "guest"
+                        val name = l.name?.takeIf { it.isNotBlank() } ?: t.myList
+                        Box {
+                            Box(
+                                Modifier.size(46.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(MaterialTheme.colorScheme.surface)
+                                    .then(if (editable) Modifier.clickable(onClickLabel = labels.emoji) { editing = l } else Modifier),
+                                contentAlignment = Alignment.Center,
+                            ) { Text(l.emoji, fontSize = 21.sp) }
+                            if (isActive) Box(
+                                Modifier.align(Alignment.BottomEnd).size(17.dp).clip(CircleShape).background(Mint),
+                                contentAlignment = Alignment.Center,
+                            ) { Icon(Icons.Filled.Check, null, tint = Color(0xFF06231A), modifier = Modifier.size(13.dp)) }
+                        }
+                        Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                l.name ?: t.myList,
+                                name,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 "$done / $total · ${if (l.deviceOnly) t.listLocal else t.listSynced}",
@@ -134,21 +153,12 @@ fun ListSwitcherSheet(
                                 color = if (!l.deviceOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (isActive) {
-                            if (onRename != null) IconButton(onClick = { onDismiss(); onRename() }) {
-                                Icon(Icons.Filled.Edit, actions(LocalAppLang.current).rename, Modifier.size(19.dp))
-                            }
-                            Box(
-                                Modifier.size(26.dp).clip(CircleShape).background(Mint),
-                                contentAlignment = Alignment.Center,
-                            ) { Icon(Icons.Filled.Check, null, tint = Color(0xFF06231A), modifier = Modifier.size(15.dp)) }
-                        } else {
-                            if (lists.size > 1) {
-                                IconButton(onClick = { removing = l }, modifier = Modifier.size(44.dp)) {
-                                    Icon(Icons.Filled.Delete, t.delete, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                                }
-                            }
-                            Icon(Icons.Filled.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (editable) IconButton(onClick = { editing = l }) {
+                            Icon(Icons.Filled.Edit, labels.edit + " · " + name, Modifier.size(19.dp))
+                        }
+                        IconButton(onClick = { removing = l }) {
+                            Icon(Icons.Filled.Delete, labels.remove + " · " + name, Modifier.size(20.dp),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -159,21 +169,11 @@ fun ListSwitcherSheet(
             if (creating) {
                 Text(sharingStrings().newListHint, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 12.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(bottom = 10.dp)) {
-                    items(SHEET_EMOJIS) { e ->
-                        Box(
-                            Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (newEmoji == e) Mint.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                                .then(if (newEmoji == e) Modifier.border(2.dp, Mint, RoundedCornerShape(10.dp)) else Modifier)
-                                .clickable { newEmoji = e },
-                            contentAlignment = Alignment.Center,
-                        ) { Text(e, fontSize = 18.sp) }
-                    }
+                    items(listEmojis) { e -> EmojiChoice(e, newEmoji == e) { newEmoji = e } }
                 }
                 OutlinedTextField(
                     value = newName,
-                    onValueChange = { newName = it },
+                    onValueChange = { if (it.length <= 120) newName = it },
                     placeholder = { Text(t.listNameHint) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),

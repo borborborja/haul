@@ -102,19 +102,6 @@ fun ProductEditDialog(
 }
 
 @Composable
-fun RenameListDialog(current: String?, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    val t = LocalStrings.current
-    var text by remember { mutableStateOf(current ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(t.renameList) },
-        text = { OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text(t.enterListName) }, modifier = Modifier.fillMaxWidth()) },
-        confirmButton = { TextButton(onClick = { onSave(text.trim()) }) { Text(t.save) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(t.cancel) } },
-    )
-}
-
-@Composable
 fun JoinDialog(onJoin: (String) -> Unit, onDismiss: () -> Unit) {
     val t = LocalStrings.current
     var code by remember { mutableStateOf("") }

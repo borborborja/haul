@@ -1,3 +1,4 @@
+import { invalidateDirectory } from '../../lib/listDirectory';
 import { localId } from '../../lib/localId';
 import type { RecordModel } from 'pocketbase';
 import { pb } from '../../lib/pocketbase';
@@ -48,6 +49,7 @@ export function invitationCode(input: string, base: string): string | null {
 // source list to it. Reuse an existing entry including its local outbox.
 export function openInvitation(scope: ConnectionScope, id: string, code: string, name: string) {
     if (!isConnectionCurrent(scope)) return false;
+    invalidateDirectory();
     const source = useShopStore.getState();
     const existing = source.lists.find(l => l.recordId === id);
     if (existing) source.switchList(existing.id);
@@ -125,6 +127,7 @@ export function finishListConnection(
 ): boolean {
     const source = useShopStore.getState();
     if (!isConnectionCurrent(scope)) return false;
+    invalidateDirectory();
     const existing = source.lists.find(l => l.recordId === recordId);
     const copying = (existing && existing.id !== scope.listId) || (source.sync.recordId && source.sync.recordId !== recordId);
     if (existing) source.switchList(existing.id);

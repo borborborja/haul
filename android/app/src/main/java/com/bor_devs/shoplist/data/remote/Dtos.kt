@@ -29,6 +29,8 @@ data class ListApiResponse(
     val id: String,
     val name: String = "",
     val inviteCode: String = "",
+    val removed: Boolean = false,
+    val userId: String? = null,
 )
 
 @Serializable
@@ -76,7 +78,7 @@ data class MemberDto(
 // ---- Public (guest) snapshot ----
 
 @Serializable
-data class PublicListDto(val name: String = "")
+data class PublicListDto(val name: String = "", val emoji: String = "")
 
 @Serializable
 data class PublicItemDto(
@@ -227,6 +229,31 @@ data class ListMemberRecord(
 
 @Serializable
 data class ListMemberExpand(val list: ListRecord? = null)
+
+@Serializable
+data class DirectoryList(
+    val id: String,
+    val membershipId: String,
+    val role: String,
+    val name: String = "",
+    val emoji: String = "",
+)
+
+@Serializable
+data class ListDirectory(val userId: String, val lists: List<DirectoryList>, val removed: List<String>) {
+    fun validated(user: String): ListDirectory {
+        require(userId.isNotBlank() && userId == user)
+        val known = lists.map { it.id }.toSet()
+        require(known.size == lists.size && lists.all {
+            it.id.isNotBlank() && it.membershipId.isNotBlank() && it.role in setOf("owner", "admin", "guest")
+        })
+        require(removed.none { it.isBlank() || it in known })
+        return this
+    }
+}
+
+@Serializable
+internal data class RemovalReceipt(val id: String, val userId: String, val scope: String)
 
 /** A realtime SSE message payload: `{action, record}`. */
 @Serializable

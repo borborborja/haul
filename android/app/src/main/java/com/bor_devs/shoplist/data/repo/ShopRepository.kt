@@ -23,6 +23,8 @@ import com.bor_devs.shoplist.data.prefs.ListScope
 import com.bor_devs.shoplist.data.prefs.CachedListExtras
 import com.bor_devs.shoplist.data.prefs.SettingsDataStore
 import com.bor_devs.shoplist.data.remote.ItemRecord
+import com.bor_devs.shoplist.data.remote.DirectoryList
+import com.bor_devs.shoplist.data.remote.ListDirectory
 import com.bor_devs.shoplist.data.remote.AuthResponse
 import com.bor_devs.shoplist.data.remote.PbRealtimeClient
 import com.bor_devs.shoplist.data.remote.PocketBaseClient
@@ -100,7 +102,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -221,7 +222,6 @@ class ShopRepository @Inject constructor(
         }
     }.stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
-    private var listDataRef: JsonObject = JsonObject(emptyMap())
     private var realtimeJob: Job? = null
     private var presenceJob: Job? = null
     private var guestJob: Job? = null
@@ -365,6 +365,8 @@ class ShopRepository @Inject constructor(
             while (true) {
                 delay(15_000)
                 if (foreground.value && catalogPendingCount.value > 0) flushCatalogMutations()
+                if (foreground.value && now() - lastMembershipRead >= 60_000L &&
+                    needsDirectory() && isNetworkAvailable()) refreshDirectory()
             }
         }
         if (!pb.hasServer) return
@@ -372,9 +374,10 @@ class ShopRepository @Inject constructor(
             // The first list read needs the session, not the global catalog.
             scope.launch { loadCatalog() }
             scope.launch {
-                if (ensureGuestSession() && prefs.snapshot().auth.isLoggedIn) {
-                    reconcileAccountLists()
-                    refreshInvites()
+                if (ensureGuestSession()) {
+                    val state = prefs.snapshot()
+                    if (state.auth.isLoggedIn || state.lists.any { !it.deviceOnly }) reconcileAccountLists()
+                    if (state.auth.isLoggedIn) refreshInvites()
                 }
             }
         }
@@ -394,9 +397,10 @@ class ShopRepository @Inject constructor(
         if (current.connected) {
             requests.trySend(Unit)
         } else if (current.transport in setOf(Transport.OFFLINE, Transport.RETRYING)) refresh()
-        if (settingsCache?.auth?.isLoggedIn == true && now() - lastMembershipRead > 60_000L) scope.launch {
-            reconcileAccountLists()
-            refreshInvites()
+        if (now() - lastMembershipRead > 5_000L) {
+            val account = settingsCache?.auth?.isLoggedIn == true
+            if (needsDirectory()) refreshDirectory()
+            if (account) scope.launch { refreshInvites() }
         }
     }
 
@@ -436,6 +440,7 @@ class ShopRepository @Inject constructor(
                         itemQueue.flush()
                         requests.trySend(Unit)
                     } else if (!_isGuest.value && _sync.value.code != null) refresh()
+                    if (needsDirectory()) refreshDirectory()
                 }
             }
         }
@@ -761,19 +766,6 @@ class ShopRepository @Inject constructor(
         prefs.setAutoClearScheduled(0L)
     }
 
-    fun setListName(name: String?) = scope.launch {
-        listLock.withLock {
-            if (_isGuest.value) return@launch
-            _listName.value = name
-            prefs.setListName(name)
-            val s = prefs.snapshot()
-            prefs.setLists(s.lists.map {
-                if (it.id == s.activeListId) it.copy(name = name, pendingName = it.recordId != null) else it
-            })
-            launchPendingWrites()
-        }
-    }
-
     suspend fun createProduct(
         name: String, categoryKey: String, quantity: String = "", note: String = "",
         addToList: Boolean = true, expectedListId: String? = null,
@@ -1030,7 +1022,7 @@ class ShopRepository @Inject constructor(
             launch { flushCatalogMutations() }
             try {
                 pushPending(recordId)
-                pushMetadata(recordId, connection)
+                pushMetadata(null, connection)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 if (connection === activeConnection) showSyncFailure(e)
@@ -1348,40 +1340,137 @@ class ShopRepository @Inject constructor(
       }
     }
 
-    fun deleteList(id: String) = scope.launch {
-      listLock.withLock {
-        val s = prefs.snapshot()
-        if (s.lists.size <= 1) return@launch
-        val removed = s.lists.firstOrNull { it.id == id } ?: return@launch
-        val remaining = s.lists.filterNot { it.id == id }
-        val caches = s.listCaches.toMutableMap(); caches.remove(id)
-        prefs.setListExtras(s.listExtras - id)
-        if (id == s.activeListId) {
-            goLocal()
-            val next = remaining.first()
-            val nextItems = caches.remove(next.id) ?: emptyList()
-            prefs.setLists(remaining); prefs.setListCaches(caches); prefs.setActiveListId(next.id)
-            itemDao.replaceAll(nextItems.map { it.toEntity() })
-            restoreListExtras(s.listExtras[next.id])
-            _listName.value = next.name; prefs.setListName(next.name)
-            restoreConnectionLocked(prefs.snapshot())
-            notifyWidgets()
-        } else {
-            prefs.setLists(remaining); prefs.setListCaches(caches)
+    private val directoryLock = Mutex()
+
+    /** Permissions come from the server at the time the dialog is opened.
+     * Neither a saved code nor the default role on an old client is proof. */
+    suspend fun removalPlan(target: ListScope): RemovalPlan {
+        val state = prefs.snapshot()
+        val list = state.targetList(target) ?: throw PbException(409, "List changed")
+        if (list.deviceOnly) return RemovalPlan(target, local = true, account = false, access = null)
+        if (list.recordId.isNullOrBlank()) throw PbException(409, "Unresolved list")
+        val user = target.userId ?: throw PbException(401, "Session missing")
+        if (!isNetworkAvailable()) throw PbException(0, "Offline")
+        val directory = authLock.withLock {
+            checkSession(target)
+            pb.listDirectory(user) ?: throw PbException(426, "Server upgrade required")
         }
-        catalogMutationDao.clearList(pb.baseUrl, id)
-        removed.recordId?.takeIf { old -> remaining.none { it.recordId == old } }?.let { pendingDeleteDao.clearList(it) }
-      }
+        return listLock.withLock {
+            val current = prefs.snapshot()
+            val saved = current.targetList(target) ?: throw PbException(409, "List changed")
+            if (saved.deviceOnly || current.auth.isLoggedIn != state.auth.isLoggedIn) throw PbException(409, "Session changed")
+            val pendingItems = if (current.activeListId == saved.id) itemDao.getAll().any { it.dirty || it.id.startsWith("local_") }
+                else current.listCaches[saved.id].orEmpty().any { it.dirty || it.id.startsWith("local_") }
+            val pending = saved.pendingName || saved.pendingEmoji || pendingItems ||
+                pendingDeleteDao.forList(list.recordId).isNotEmpty() ||
+                catalogMutationDao.forList(current.serverUrl, saved.id).any { it.revision > it.acknowledgedRevision }
+            RemovalPlan(target, false, current.auth.isLoggedIn, directory.lists.firstOrNull { it.id == list.recordId }, pending)
+        }
     }
 
-    fun setActiveListEmoji(emoji: String) = scope.launch {
-        listLock.withLock {
-            if (_isGuest.value) return@launch
-            val s = prefs.snapshot()
-            prefs.setLists(s.lists.map {
-                if (it.id == s.activeListId) it.copy(emoji = emoji, pendingEmoji = !it.deviceOnly) else it
-            })
-            launchPendingWrites()
+    private fun checkSession(target: ListScope) {
+        if (target.server != pb.baseUrl || target.userId == null || target.userId != sessionUserId ||
+            pb.token.isNullOrBlank() || _sessionExpired.value) throw PbException(401, "Session changed")
+    }
+
+    /** Serialize the server action with recovery. An older response can never
+     * append a membership after the user has left it. */
+    suspend fun deleteList(plan: RemovalPlan, everyone: Boolean) = directoryLock.withLock {
+        val target = plan.target
+        val before = prefs.snapshot()
+        val list = before.targetList(target) ?: throw PbException(409, "List changed")
+        if (everyone && !plan.canDeleteEveryone) throw PbException(403, "Administrator required")
+        if (plan.local != list.deviceOnly || !plan.local && before.auth.isLoggedIn != plan.account)
+            throw PbException(409, "List changed")
+        if (!plan.local) {
+            val remote = requireNotNull(list.recordId)
+            val access = plan.access
+            authLock.withLock {
+                checkSession(target)
+                if (access != null) {
+                    check(access.id == remote)
+                    pb.removeList(remote, requireNotNull(target.userId), access.membershipId, everyone)
+                } else {
+                    // A previously revoked link may leave an inaccessible copy.
+                    // Never treat a server error or a renewed membership as a local deletion.
+                    val dir = pb.listDirectory(requireNotNull(target.userId)) ?: throw PbException(426, "Upgrade required")
+                    if (dir.lists.any { it.id == remote }) throw PbException(409, "Access changed")
+                }
+            }
+        }
+        withContext(NonCancellable) {
+            listLock.withLock {
+                val state = prefs.snapshot()
+                val saved = state.targetList(target) ?: return@withLock
+                val ids = if (plan.local) setOf(saved.id)
+                    else removedListIds(state.lists, setOf(requireNotNull(saved.recordId)))
+                removeSavedListsLocked(state, ids)
+            }
+        }
+    }
+
+    private suspend fun removeSavedListsLocked(s: Settings, ids: Set<String>) {
+        val removed = s.lists.filter { it.id in ids }
+        if (removed.isEmpty()) return
+        val remaining = s.lists.filterNot { it.id in ids }.ifEmpty {
+            listOf(SavedList("list_" + UUID.randomUUID(), autoSync = false))
+        }
+        val switching = s.activeListId in ids
+        val next = remaining.firstOrNull { it.id == s.activeListId } ?: remaining.first()
+        val codes = removed.mapNotNull { it.code }.toSet() - remaining.mapNotNull { it.code }.toSet()
+        val history = s.syncHistory.filterNot { it.code in codes }
+        if (switching) goLocal()
+        database.withTransaction {
+            for (list in removed) {
+                catalogMutationDao.clearList(s.serverUrl, list.id)
+                list.recordId?.takeIf { old -> !list.deviceOnly && remaining.none { !it.deviceOnly && it.recordId == old } }
+                    ?.let { pendingDeleteDao.clearList(it) }
+            }
+            if (switching) itemDao.replaceAll(s.listCaches[next.id].orEmpty().map { it.toEntity() })
+        }
+        prefs.removeLists(s, ids, remaining, next, history)
+        _sync.update { it.copy(syncHistory = history) }
+        val remote = removed.filterNot { it.deviceOnly }.mapNotNull { it.recordId }.toSet()
+        _invites.update { invites -> invites.filterNot { it.listId in remote } }
+        if (switching) {
+            _listName.value = next.name
+            restoreListExtras(s.listExtras[next.id])
+            restoreConnectionLocked(prefs.snapshot())
+        }
+        notifyWidgets()
+    }
+
+    /** Apply just the changed fields. A remote rename during emoji selection
+     * should survive, even when the edited list isn't currently active. */
+    suspend fun editList(target: ListScope, original: SavedList, name: String?, emoji: String) {
+        val background = listLock.withLock {
+            val state = prefs.snapshot()
+            val old = state.targetList(target) ?: throw PbException(409, "List changed")
+            if (old.role == "guest" || old.id != original.id) throw PbException(403, "Read only")
+            val edited = old.edited(if (original.name == name) old.name else name,
+                if (original.emoji == emoji) old.emoji else emoji)
+            if (edited == old) return
+            val active = old.id == state.activeListId
+            prefs.updateListDetails(state.lists.map { if (it.id == old.id) edited else it }, edited.takeIf { active })
+            if (active) {
+                _listName.value = edited.name
+                launchPendingWrites()
+            }
+            notifyWidgets()
+            !active && (edited.pendingName || edited.pendingEmoji)
+        }
+        if (background) scheduleDetails(target)
+    }
+
+    private fun scheduleDetails(target: ListScope) {
+        scope.launch {
+            try {
+                if (isNetworkAvailable()) pushMetadata(target, null)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                // The durable per-list flags retry on reconnect or activation.
+                Log.w(TAG, "List details pending")
+            }
         }
     }
 
@@ -1415,7 +1504,6 @@ class ShopRepository @Inject constructor(
         connectJob?.cancel()
         realtime.stop(); realtimeJob?.cancel(); presenceJob?.cancel(); writeJob?.cancel(); retryWriteJob?.cancel(); promoteJob?.cancel()
         _activeUsers.value = emptyList()
-        listDataRef = JsonObject(emptyMap())
         _refreshing.value = false
         itemQueue.clear()
         _sync.update { SyncState(syncHistory = it.syncHistory) }
@@ -1486,47 +1574,58 @@ class ShopRepository @Inject constructor(
             else it.copy(code = restoreCode, transport = Transport.CONNECTING)
         }
         promoteJob = scope.launch {
-            try {
-                check(isNetworkAvailable() && ensureGuestSession()) { "Session unavailable" }
-                val principal = sessionUserId
-                val result = authLock.withLock {
-                    if (connection !== activeConnection || origin != pb.baseUrl) return@launch
-                    if (principal == null || principal != sessionUserId ||
-                        s.auth.userId != null && s.auth.userId != principal) throw PbException(401, "Session changed")
-                    if (restoreCode != null) pb.joinList(restoreCode)
-                    else pb.createList(name?.ifBlank { null } ?: "Shopping list")
-                }
-                check(result.id.isNotBlank())
-                listLock.withLock {
-                    val current = prefs.snapshot()
-                    if (connection !== activeConnection || current.activeListId != s.activeListId || origin != pb.baseUrl) return@launch
-                    if (principal != sessionUserId) throw PbException(401, "Session changed")
-                    val list = current.activeList ?: return@launch
-                    val code = result.inviteCode.ifBlank { restoreCode }
-                    if (creating) prepareLocalCopyLocked(current, disconnecting = false)
-                    val bound = list.copy(
-                        code = code, recordId = result.id, isLocal = false, autoSync = true,
-                        role = if (creating) "owner" else list.role, name = _listName.value,
-                        pendingName = _listName.value != name || !creating && list.pendingName,
-                        pendingEmoji = list.emoji != "🛒",
-                    )
-                    prefs.setListBinding(current.lists, bound)
-                    _sync.update { it.copy(code = code, activation = Activation.IDLE) }
-                    connectToList(result.id)
-                    if (!code.isNullOrBlank()) addToHistory(code)
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                listLock.withLock {
-                    if (connection !== activeConnection) return@launch
-                    if (!creating) showSyncFailure(e)
-                    else {
-                        val failure = when {
-                            !isNetworkAvailable() -> Activation.OFFLINE
-                            _sessionExpired.value || (e as? PbException)?.status in listOf(401, 403) -> Activation.SIGN_IN
-                            else -> Activation.FAILED
+            // A membership event can arrive before the create/join response.
+            // Bind the existing local list before recovery can add a duplicate.
+            directoryLock.withLock {
+                try {
+                    check(isNetworkAvailable() && ensureGuestSession()) { "Session unavailable" }
+                    val principal = sessionUserId
+                    val result = authLock.withLock {
+                        if (connection !== activeConnection || origin != pb.baseUrl) return@launch
+                        if (principal == null || principal != sessionUserId ||
+                            s.auth.userId != null && s.auth.userId != principal) throw PbException(401, "Session changed")
+                        if (restoreCode != null) pb.joinList(restoreCode, restore = true)
+                        else pb.createList(name?.ifBlank { null } ?: "Shopping list")
+                    }
+                    check(result.id.isNotBlank())
+                    listLock.withLock {
+                        val current = prefs.snapshot()
+                        if (connection !== activeConnection || current.activeListId != s.activeListId || origin != pb.baseUrl) return@launch
+                        if (principal != sessionUserId) throw PbException(401, "Session changed")
+                        val list = current.activeList ?: return@launch
+                        if (result.removed) {
+                            check(restoreCode != null && result.userId == principal && list.code == restoreCode && !list.deviceOnly)
+                            withContext(NonCancellable) {
+                                removeSavedListsLocked(current, removedListIds(current.lists, setOf(result.id)) + list.id)
+                            }
+                            return@launch
                         }
-                        _sync.update { it.copy(activation = failure) }
+                        val code = result.inviteCode.ifBlank { restoreCode }
+                        if (creating) prepareLocalCopyLocked(current, disconnecting = false)
+                        val bound = list.copy(
+                            code = code, recordId = result.id, isLocal = false, autoSync = true,
+                            role = if (creating) "owner" else list.role, name = _listName.value,
+                            pendingName = _listName.value != name || !creating && list.pendingName,
+                            pendingEmoji = list.emoji != "🛒",
+                        )
+                        prefs.setListBinding(current.lists, bound)
+                        _sync.update { it.copy(code = code, activation = Activation.IDLE) }
+                        connectToList(result.id)
+                        if (!code.isNullOrBlank()) addToHistory(code)
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    listLock.withLock {
+                        if (connection !== activeConnection) return@launch
+                        if (!creating) showSyncFailure(e)
+                        else {
+                            val failure = when {
+                                !isNetworkAvailable() -> Activation.OFFLINE
+                                _sessionExpired.value || (e as? PbException)?.status in listOf(401, 403) -> Activation.SIGN_IN
+                                else -> Activation.FAILED
+                            }
+                            _sync.update { it.copy(activation = failure) }
+                        }
                     }
                 }
             }
@@ -1547,7 +1646,9 @@ class ShopRepository @Inject constructor(
 
     /** Called only after explicit confirmation. The previous list, including
      * unsent edits and local catalog, stays in its own cache. */
-    suspend fun joinByCode(code: String): Boolean {
+    suspend fun joinByCode(code: String): Boolean = directoryLock.withLock { joinByCodeLocked(code) }
+
+    private suspend fun joinByCodeLocked(code: String): Boolean {
         val source = prefs.snapshot().activeListId
         val origin = pb.baseUrl
         if (!ensureGuestSession() || origin != pb.baseUrl) return false
@@ -1556,7 +1657,7 @@ class ShopRepository @Inject constructor(
         return listLock.withLock {
             val s = prefs.snapshot()
             if (source != s.activeListId || origin != pb.baseUrl || principal != sessionUserId) return@withLock false
-            val known = s.lists.firstOrNull { !it.deviceOnly && it.recordId == result.id && it.role != "guest" }
+            val known = s.lists.firstOrNull { !it.deviceOnly && it.recordId == result.id }
             val pristine = source == "default" && _sync.value.recordId == null && _sync.value.code == null &&
                 s.listName.isNullOrBlank() && itemDao.ids().isEmpty() && categoryDao.getItems().isEmpty() &&
                 categoryDao.getCategories().isEmpty() && _disabledCategories.value.isEmpty() && disabledDao.getAll().isEmpty()
@@ -1565,6 +1666,7 @@ class ShopRepository @Inject constructor(
             val invite = result.inviteCode.ifBlank { code }
             val target = (known ?: SavedList(id, role = "admin")).copy(
                 name = name, recordId = result.id, code = invite, isLocal = false, autoSync = true,
+                role = if (known?.role == "owner") "owner" else "admin",
             )
             goLocal()
             if (source != id) {
@@ -1763,10 +1865,14 @@ class ShopRepository @Inject constructor(
                 _shareMode.value = snap.mode
                 quantitySupported.value = snap.quantitySupported
                 val name = snap.list.name.ifBlank { null }
-                var changed = _listName.value != name
+                val state = prefs.snapshot()
+                val saved = state.activeList ?: return@update
+                val emoji = snap.list.emoji.ifBlank { saved.emoji }
+                var changed = _listName.value != name || saved.name != name || saved.emoji != emoji
                 if (changed) {
                     _listName.value = name
-                    prefs.setListName(name)
+                    val next = saved.copy(name = name, emoji = emoji)
+                    prefs.updateListDetails(state.lists.map { if (it.id == saved.id) next else it }, next)
                 }
                 itemDao.mergeAll(_sync.value.recordId.orEmpty()) { rows, _ ->
                     val old = rows.associateBy { it.id }
@@ -1787,7 +1893,10 @@ class ShopRepository @Inject constructor(
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            if (current()) showSyncFailure(e, retryWrite = false)
+            if (current()) {
+                showSyncFailure(e, retryWrite = false)
+                if ((e as? PbException)?.status == 404) refreshDirectory()
+            }
         }
     }
 
@@ -1826,7 +1935,6 @@ class ShopRepository @Inject constructor(
         val wake = Channel<Unit>(Channel.CONFLATED)
         requests = wake
         lastMetaUpdate = 0
-        listDataRef = JsonObject(emptyMap())
         reading = false
         _refreshing.value = false
         _sync.update { it.copy(connected = true, recordId = recordId, lastSync = 0, accessDenied = false,
@@ -1876,6 +1984,7 @@ class ShopRepository @Inject constructor(
                     if (!current()) return@launch
                     if ((e as? PbException)?.status in listOf(403, 404)) {
                         _sync.update { it.copy(accessDenied = true) }
+                        refreshDirectory()
                     }
                     showSyncFailure(e, retryWrite = false)
                     if ((e as? PbException)?.status == 401) {
@@ -1937,6 +2046,7 @@ class ShopRepository @Inject constructor(
                     catalogRefresh?.cancel()
                     catalogRefresh = launch { delay(180); wake.trySend(Unit) }
                 }
+                if (events.any { it.collection == "list_members" || it.collection == "shopping_lists" && it.action == "delete" }) refreshDirectory()
                 val updates = events.filter { it.collection == "shopping_items" }
                 val meta = events.lastOrNull { it.collection == "shopping_lists" }
                 if (updates.isEmpty() && meta == null) continue
@@ -2033,7 +2143,7 @@ class ShopRepository @Inject constructor(
         val version = SyncMeta.parsePbDate(record.updated)
         if (version < lastMetaUpdate) return
         lastMetaUpdate = version
-        listDataRef = record.data ?: JsonObject(emptyMap())
+        val listDataRef = record.data ?: JsonObject(emptyMap())
         val s = prefs.snapshot()
         val local = s.lists.firstOrNull { it.id == s.activeListId } ?: return
         val name = when {
@@ -2064,29 +2174,33 @@ class ShopRepository @Inject constructor(
 
     private val metadataLock = Mutex()
 
-    private suspend fun pushMetadata(recordId: String, connection: Any): Unit = metadataLock.withLock {
-        val (local, data) = listLock.withLock {
-            if (activeConnection !== connection || !canSendWrites()) return
+    private suspend fun pushMetadata(background: ListScope?, connection: Any?): Unit = metadataLock.withLock {
+        val (target, local) = listLock.withLock {
+            if (background == null && (activeConnection !== connection || !canSendWrites())) return
             val state = prefs.snapshot()
-            val active = state.lists.firstOrNull { it.id == state.activeListId } ?: return
-            if (!active.pendingName && !active.pendingEmoji) return
-            active to buildJsonObject {
-                listDataRef.forEach { (key, value) -> put(key, value) }
-                if (active.pendingName) put("listName", active.name?.let(::JsonPrimitive) ?: JsonNull)
-                if (active.pendingEmoji) put("emoji", active.emoji)
-            }
+            val target = background ?: state.listScope
+            val list = state.targetList(target) ?: return
+            if (list.deviceOnly || list.role == "guest" || list.recordId.isNullOrBlank()) return
+            if (!list.pendingName && !list.pendingEmoji) return
+            target to list
         }
-        val result = pb.updateListData(recordId, data)
+        val result = authLock.withLock {
+            checkSession(target)
+            pb.editListDetails(requireNotNull(local.recordId), buildJsonObject {
+                if (local.pendingName) put("name", local.name.orEmpty())
+                if (local.pendingEmoji) put("emoji", local.emoji)
+            })
+        }
         listLock.withLock {
-            if (activeConnection !== connection) return
             val s = prefs.snapshot()
+            if (s.targetList(target) == null) return
             prefs.setLists(s.lists.map {
                 if (it.id != local.id) it else it.copy(
                     pendingName = it.pendingName && (!local.pendingName || local.name != it.name),
                     pendingEmoji = it.pendingEmoji && (!local.pendingEmoji || local.emoji != it.emoji),
                 )
             })
-            applyMetadataLocked(result)
+            if (s.activeListId == local.id) applyMetadataLocked(result)
         }
     }
 
@@ -2259,43 +2373,59 @@ class ShopRepository @Inject constructor(
         return true
     }
 
-    /** Restore memberships, preserving every local list and its own item cache. */
-    suspend fun reconcileAccountLists() {
-        val uid = sessionUserId ?: return
+    /** Read one account snapshot. Old servers still support additive recovery,
+     * but cannot authoritatively remove anything. */
+    suspend fun reconcileAccountLists(): List<DirectoryList> = directoryLock.withLock {
+        val uid = sessionUserId ?: return emptyList()
         val origin = pb.baseUrl
-        val members = runCatching { pb.getMyListMemberships(uid) }.getOrNull() ?: return
-        listLock.withLock {
-            if (sessionUserId != uid || pb.baseUrl != origin) return
-            lastMembershipRead = now()
-            val s = prefs.snapshot()
-            val known = s.lists.filterNot { it.deviceOnly }.mapNotNull { it.recordId }.toSet()
-            val byList = members.associateBy { it.list }
-            val additions = members.mapNotNull { membership ->
-                val list = membership.expand?.list ?: return@mapNotNull null
-                if (list.id in known) return@mapNotNull null
-                val name = list.data?.get("listName")?.jsonPrimitive?.contentOrNull ?: list.name.ifBlank { null }
-                val emoji = list.data?.get("emoji")?.jsonPrimitive?.contentOrNull ?: "🛒"
-                SavedList(
-                    id = "list_" + UUID.randomUUID(), name = name, emoji = emoji,
-                    code = list.inviteCode.ifBlank { null }, recordId = list.id, isLocal = false,
-                    role = if (membership.role == "owner") "owner" else "admin",
-                )
-            }
-            val updated = s.lists.map { list ->
-                val membership = byList[list.recordId] ?: return@map list
-                if (list.deviceOnly) return@map list
-                val role = if (membership.role == "owner") "owner" else "admin"
-                // A public token must never become an invitation code when a
-                // guest accepts an administrator invitation for the same list.
-                val code = if (list.role == "guest") membership.expand?.list?.inviteCode?.ifBlank { null } else list.code
-                list.copy(role = role, code = code, autoSync = true, isLocal = false)
-            }
-            if (updated != s.lists || additions.isNotEmpty()) prefs.setLists(updated + additions)
-            if (s.activeList?.role == "guest" && updated.any { it.id == s.activeListId && it.role != "guest" }) {
-                goLocal()
-                restoreConnectionLocked(prefs.snapshot())
-            }
+        if (origin.isBlank() || _sessionExpired.value || !isNetworkAvailable()) return emptyList()
+        val before = prefs.snapshot()
+        val directory = try {
+            pb.listDirectory(uid) ?: ListDirectory(uid, pb.getMyListMemberships(uid).mapNotNull { m ->
+                val list = m.expand?.list ?: return@mapNotNull null
+                DirectoryList(list.id, m.id, if (m.role == "owner") "owner" else "admin",
+                    list.data?.get("listName")?.jsonPrimitive?.contentOrNull ?: list.name.takeUnless { it == "Shopping list" }.orEmpty(),
+                    list.data?.get("emoji")?.jsonPrimitive?.contentOrNull.orEmpty())
+            }, emptyList())
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            return emptyList()
         }
+        listLock.withLock {
+            if (sessionUserId != uid || pb.baseUrl != origin) return emptyList()
+            lastMembershipRead = now()
+            val old = prefs.snapshot()
+            if (old.auth.userId != uid || old.serverUrl != origin) return emptyList()
+            val removed = directory.removed.toSet()
+            val ids = removedListIds(old.lists, removed).intersect(removedListIds(before.lists, removed))
+            if (ids.isNotEmpty()) withContext(NonCancellable) { removeSavedListsLocked(old, ids) }
+            val s = if (ids.isEmpty()) old else prefs.snapshot()
+            val updated = mergeDirectory(s.lists, s.activeListId, directory, s.auth.isLoggedIn) { "list_" + UUID.randomUUID() }
+            if (updated != s.lists) {
+                val next = updated.firstOrNull { it.id == s.activeListId }
+                if (next != null && next != s.activeList && !next.deviceOnly) {
+                    prefs.setListBinding(updated, next)
+                    if (s.activeList?.role == "guest" && next.role != "guest") {
+                        goLocal()
+                        restoreConnectionLocked(prefs.snapshot())
+                    } else if (_sync.value.recordId == next.recordId && _sync.value.code != next.code) {
+                        _sync.update { it.copy(code = next.code) }
+                    }
+                } else prefs.setLists(updated)
+            }
+            updated.filter { it.id != s.activeListId && (it.pendingName || it.pendingEmoji) &&
+                !it.deviceOnly && directory.lists.any { entry -> entry.id == it.recordId && entry.role != "guest" } }
+                .forEach { scheduleDetails(ListScope(origin, uid, it.id, it.recordId)) }
+        }
+        directory.lists.filter { it.role != "guest" }
+    }
+
+    private fun needsDirectory(): Boolean = settingsCache?.let { state ->
+        state.auth.isLoggedIn || state.lists.any { !it.deviceOnly }
+    } == true
+
+    private fun refreshDirectory() {
+        if (pb.hasServer && sessionUserId != null && !_sessionExpired.value) scope.launch { reconcileAccountLists() }
     }
 
     suspend fun refreshInvites() {
@@ -2317,10 +2447,8 @@ class ShopRepository @Inject constructor(
     }
 
     suspend fun recoverLists(): Int {
-        val uid = sessionUserId ?: return 0
-        val members = runCatching { pb.getMyListMemberships(uid) }.getOrDefault(emptyList())
-        reconcileAccountLists()
-        val first = members.firstOrNull()?.expand?.list ?: return members.size
+        val members = reconcileAccountLists()
+        val first = members.firstOrNull() ?: return 0
         val target = prefs.snapshot().lists.firstOrNull { !it.deviceOnly && it.recordId == first.id }
         if (target != null) switchList(target.id)
         return members.size

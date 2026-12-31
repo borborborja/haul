@@ -13,13 +13,17 @@ The server is built on **PocketBase** (v0.22+), which means it inherits all its 
 
 ## 🔐 Security and Authentication Model
 
-### 1. Accessing Lists (User Mode)
-Accessing a shopping list **does not require a traditional user login**. It is based on a 6-character **Sync Code** (`code`).
+### 1. Accessing Lists (Haul 1.18)
 
-- **Workflow**:
-    1. Search the `shopping_lists` collection for the record whose `code` field matches.
-    2. If it exists, obtain the `recordId` of that list.
-    3. All subsequent operations on items (`shopping_items`) must include that `recordId`.
+Use a PocketBase `users` token in the `Authorization` header. A device can start with `POST /api/shoplist/guests`. Use `POST /api/shoplist/lists/join` with a ten-character invitation `code` only when the user explicitly joins. Send `restore: true` for a stored legacy code to respect a previous removal.
+
+| Method and path | Behavior |
+| --- | --- |
+| `GET /api/shoplist/lists/mine` | Returns `userId`, `lists` and `removed`. Entries include `id`, `membershipId`, `role`, `name` and `emoji`. A guest entry carries no name or emoji. |
+| `PATCH /api/shoplist/lists/{id}/details` | Administrators send only changed fields. An empty `name` restores the default. An `emoji` update preserves other JSON fields. |
+| `POST /api/shoplist/lists/{id}/remove` | Send the current `membershipId` and an explicit `scope`. Use `me` to leave across devices. Only owners and administrators may choose `everyone` to permanently remove the list and invalidate all links. |
+
+A successful removal returns `id`, `userId` and `scope`. Check them against the request. A stale membership returns HTTP 409. Refresh access before asking for confirmation again. Confirmed removals in `removed` refer only to linked copies on this server for this user. An absent entry or a network error does not authorize removal.
 
 ### 2. Administrative Access
 To manage the global catalog or system settings, administration authentication is required:
@@ -41,7 +45,9 @@ Each shared list in the world has a record here.
 | Field | Type | Description |
 | :--- | :--- | :--- |
 | `id` | Record ID | Internal unique identifier. |
-| `code` | Plain Text | The 6-letter code (e.g., `ABCDEF`) used by the user. |
+| `owner` | Relation | Current owner. Empty if the last administrator left. |
+| `invite_code` | Hidden text | Ten-character invitation code managed by the server. |
+| `data` | JSON | Optional `listName`, `emoji` and other list data. |
 | `name` | Plain Text | Custom name of the list. |
 
 ### 2. `shopping_items` (List Items)
@@ -123,4 +129,4 @@ curl -X POST "http://your-server:8090/api/collections/site_admins/auth-with-pass
 
 1.  **Optimistic UI**: ShoppingList uses optimistic updates. Update your local interface immediately and launch the API request in the background.
 2.  **Automatic Categorization**: When adding a product, search for its name in `catalog_items` to get the default category. If it doesn't exist, use `other`.
-3.  **Persistence**: Save the `code` and `recordId` in the device's local storage so the user doesn't have to enter them again when reopening the app.
+3.  **Persistence**. Store the server, user and list ID together. Honor explicit removals before recovering a list. A person can rejoin with a valid invitation.

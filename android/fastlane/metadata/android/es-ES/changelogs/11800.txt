@@ -1,0 +1,1 @@
+Cambia el nombre y el emoji en Mis listas. Si quitas una lista de tu cuenta, desaparece de tus dispositivos y los demás miembros siguen viéndola. Si eres administrador, también puedes borrarla para todos. Para eliminar listas sincronizadas se necesita el servidor Haul 1.18 o posterior.

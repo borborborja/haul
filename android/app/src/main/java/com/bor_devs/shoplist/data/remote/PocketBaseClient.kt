@@ -108,8 +108,11 @@ class PocketBaseClient @Inject constructor(
     suspend fun createList(name: String): ListApiResponse =
         decode(request("POST", "/api/shoplist/lists", buildJsonObject { put("name", name) }))
 
-    suspend fun joinList(code: String): ListApiResponse =
-        decode(request("POST", "/api/shoplist/lists/join", buildJsonObject { put("code", code) }))
+    suspend fun joinList(code: String, restore: Boolean = false): ListApiResponse =
+        decode(request("POST", "/api/shoplist/lists/join", buildJsonObject {
+            put("code", code)
+            if (restore) put("restore", true)
+        }))
 
     suspend fun rotateCode(listId: String): RotateCodeResponse =
         decode(request("POST", "/api/shoplist/lists/$listId/rotate-code", JsonObject(emptyMap())))
@@ -291,6 +294,46 @@ class PocketBaseClient @Inject constructor(
 
     suspend fun getMyListMemberships(userId: String): List<ListMemberRecord> =
         listRecords<ListMemberRecord>("list_members", filter = "user = \"$userId\"", expand = "list").items
+
+    /** Older servers either return 404 or serve their web app for unknown GETs. */
+    suspend fun listDirectory(userId: String): ListDirectory? {
+        val body = try {
+            request("GET", "/api/shoplist/lists/mine")
+        } catch (e: PbException) {
+            if (e.status == 404 || e.status == 405) return null
+            throw e
+        }
+        if (body.trimStart().startsWith("<!doctype html", ignoreCase = true)) return null
+        return decode<ListDirectory>(body).validated(userId)
+    }
+
+    suspend fun removeList(listId: String, userId: String, membershipId: String, everyone: Boolean) {
+        val removal = if (everyone) "everyone" else "me"
+        val receipt = decode<RemovalReceipt>(request("POST", "/api/shoplist/lists/$listId/remove", buildJsonObject {
+            put("scope", removal)
+            put("membershipId", membershipId)
+        }))
+        check(receipt.id == listId && receipt.userId == userId && receipt.scope == removal)
+    }
+
+    suspend fun editListDetails(id: String, patch: JsonObject): ListRecord {
+        val target = endpoint
+        val updated = try {
+            decode<ListRecord>(request("PATCH", "/api/shoplist/lists/$id/details", patch))
+        } catch (e: PbException) {
+            // Pre-1.18 servers only support replacing the JSON data field.
+            if (e.status !in setOf(404, 405) || endpoint !== target) throw e
+            val original = getList(id)
+            check(original.id == id && endpoint === target)
+            updateListData(id, buildJsonObject {
+                original.data?.forEach { (key, value) -> put(key, value) }
+                patch["name"]?.let { put("listName", if (it.jsonPrimitive.content.isBlank()) kotlinx.serialization.json.JsonNull else it) }
+                patch["emoji"]?.let { put("emoji", it) }
+            })
+        }
+        check(updated.id == id && endpoint === target)
+        return updated
+    }
 
     suspend fun createItem(body: JsonObject): ItemRecord =
         decode(request("POST", "/api/collections/shopping_items/records", body))

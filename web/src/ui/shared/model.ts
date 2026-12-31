@@ -112,6 +112,7 @@ export function useHaulModel() {
                 name: l.name,
                 emoji: l.emoji,
                 progress: `${d} / ${cacheItems.length}`,
+                local: l.isLocal && !l.recordId && !l.code,
                 active: isActive,
             };
         }),

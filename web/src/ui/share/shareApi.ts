@@ -22,7 +22,7 @@ export interface ShareCategory {
 }
 
 export interface ShareSnapshot {
-    list: { name: string };
+    list: { name: string; emoji?: string };
     mode: ShareMode;
     items: ShareItem[];
     categories: ShareCategory[];

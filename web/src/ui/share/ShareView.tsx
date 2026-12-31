@@ -254,7 +254,7 @@ export default function ShareView() {
                 <header style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, marginBottom: 18 }}>
                     <div style={{ minWidth: 0 }}>
                         <div style={{ fontFamily: 'DM Mono, monospace', fontSize: 11, letterSpacing: 1, textTransform: 'uppercase', color: MINT, fontWeight: 600 }}>{modeLabel}</div>
-                        <h1 style={{ fontFamily: '"Bricolage Grotesque", sans-serif', fontWeight: 800, fontSize: 30, margin: '4px 0 0', lineHeight: 1.1 }}>{snap.list.name || t.myList}</h1>
+                        <h1 style={{ fontFamily: '"Bricolage Grotesque", sans-serif', fontWeight: 800, fontSize: 30, margin: '4px 0 0', lineHeight: 1.1 }}>{snap.list.emoji && <span aria-hidden="true">{snap.list.emoji} </span>}{snap.list.name || t.myList}</h1>
                     </div>
                     <select value={lang} onChange={(e) => pickLang(e.target.value as Lang)} aria-label="language" style={{ flexShrink: 0, marginTop: 2, border: '1px solid rgba(6,35,26,0.15)', background: '#fff', color: INK, borderRadius: 10, padding: '6px 8px', fontSize: 13, cursor: 'pointer' }}>
                         {LANGS.map((l) => <option key={l.code} value={l.code}>{l.flag} {l.label}</option>)}

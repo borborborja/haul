@@ -13,13 +13,17 @@ El servidor está construido sobre **PocketBase** (v0.22+), lo que significa que
 
 ## 🔐 Modelo de Seguridad y Autenticación
 
-### 1. Acceso a las Listas (Modo Usuario)
-El acceso a una lista de la compra **no requiere login de usuario tradicional**. Se basa en un **Código de Sincronización** (`code`) de 6 caracteres.
+### 1. Acceso a las listas (Haul 1.18)
 
-- **Flujo**:
-    1. Se busca en la colección `shopping_lists` el registro cuyo campo `code` coincida.
-    2. Si existe, se obtiene el `recordId` de esa lista.
-    3. Todas las operaciones posteriores sobre items (`shopping_items`) deben incluir ese `recordId`.
+Usa un token de PocketBase de la colección `users` en la cabecera `Authorization`. Un dispositivo puede empezar con `POST /api/shoplist/guests`. Usa `POST /api/shoplist/lists/join` con un código de invitación de diez caracteres en `code` cuando la persona decida unirse. Para recuperar un código antiguo guardado, envía `restore: true` para respetar una baja anterior.
+
+| Método y ruta | Comportamiento |
+| --- | --- |
+| `GET /api/shoplist/lists/mine` | Devuelve `userId`, `lists` y `removed`. Cada entrada incluye `id`, `membershipId`, `role`, `name` y `emoji`. Las entradas de invitados dejan el nombre y el emoji en blanco. |
+| `PATCH /api/shoplist/lists/{id}/details` | Los administradores envían solo los campos modificados. Un `name` vacío restaura el valor predeterminado. Cambiar `emoji` conserva los demás campos JSON. |
+| `POST /api/shoplist/lists/{id}/remove` | Envía el `membershipId` actual y un `scope` explícito. Usa `me` para salir en todos los dispositivos. Solo el propietario y los administradores pueden elegir `everyone` para borrar la lista de forma definitiva e invalidar sus enlaces. |
+
+Comprueba que `id`, `userId` y `scope` de la respuesta coinciden con la operación. Si la pertenencia ha cambiado, el servidor devuelve HTTP 409. Actualiza los permisos antes de solicitar otra confirmación. Los identificadores de `removed` solo se aplican a copias vinculadas a ese servidor y usuario. La ausencia de una lista o un error de red no autorizan eliminarla.
 
 ### 2. Acceso Administrativo
 Para gestionar el catálogo global o ajustes del sistema, se requiere autenticación como administrador:
@@ -41,7 +45,9 @@ Cada lista compartida en el mundo tiene un registro aquí.
 | Campo | Tipo | Descripción |
 | :--- | :--- | :--- |
 | `id` | Record ID | Identificador único interno. |
-| `code` | Plain Text | El código de 6 letras (ej: `ABCDEF`) que usa el usuario. |
+| `owner` | Relación | Propietario actual. Vacío si salió el último administrador. |
+| `invite_code` | Texto oculto | Código de invitación de diez caracteres gestionado por el servidor. |
+| `data` | JSON | Campos opcionales `listName`, `emoji` y otros datos de la lista. |
 | `name` | Plain Text | Nombre personalizado de la lista. |
 
 ### 2. `shopping_items` (Items de la Lista)
@@ -123,4 +129,4 @@ curl -X POST "http://tu-servidor:8090/api/collections/site_admins/auth-with-pass
 
 1.  **Optimistic UI**: ShoppingList usa actualizaciones optimistas. Actualiza tu interfaz local inmediatamente y lanza la petición al API en segundo plano.
 2.  **Categorización Automática**: Al añadir un producto, busca su nombre en `catalog_items` para obtener la categoría por defecto. Si no existe, usa `other`.
-3.  **Persistencia**: Guarda el `code` y el `recordId` en el almacenamiento local del dispositivo para que el usuario no tenga que volver a introducirlo al reabrir la app.
+3.  **Persistencia**. Guarda juntos el servidor, el usuario y el identificador de lista. Respeta las bajas confirmadas antes de recuperar una lista. Se puede volver a entrar con una invitación válida.

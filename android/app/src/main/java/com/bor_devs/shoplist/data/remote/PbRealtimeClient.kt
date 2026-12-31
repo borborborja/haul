@@ -69,7 +69,8 @@ class PbRealtimeClient @Inject constructor(
         val query = buildJsonObject { put("query", buildJsonObject { put("filter", "list = \"$listId\"") }) }
         val suffix = "/*?options=" + URLEncoder.encode(query.toString(), "UTF-8").replace("+", "%20")
         subscriptions = listOf("shopping_items", "list_categories", "list_items",
-            "list_disabled_products", "list_disabled_categories").map { it + suffix } + "shopping_lists/$listId"
+            "list_disabled_products", "list_disabled_categories").map { it + suffix } +
+            listOf("shopping_lists/$listId", "list_members/*")
         running = true
         connect()
     }

@@ -64,20 +64,9 @@ func joinByToken(e *core.RequestEvent) error {
 	// Admin link first.
 	if list, _ := e.App.FindFirstRecordByFilter("shopping_lists",
 		"admin_token = {:t} && admin_token != ''", dbx.Params{"t": token}); list != nil {
-		if memberRole(e.App, list.Id, e.Auth.Id) == "" {
-			col, err := e.App.FindCollectionByNameOrId("list_members")
-			if err != nil {
-				return err
-			}
-			rec := core.NewRecord(col)
-			rec.Set("list", list.Id)
-			rec.Set("user", e.Auth.Id)
-			rec.Set("role", "editor")
-			if err := e.App.Save(rec); err != nil {
-				return apis.NewBadRequestError("Could not join the list.", err)
-			}
+		if err := joinAsAdmin(e.App, list.Id, e.Auth.Id); err != nil {
+			return apis.NewBadRequestError("Could not join the list.", err)
 		}
-		dropGuest(e.App, list.Id, e.Auth.Id)
 		return e.JSON(http.StatusOK, map[string]any{"listId": list.Id, "name": list.GetString("name"), "role": "admin"})
 	}
 
@@ -199,40 +188,33 @@ func listInvites(e *core.RequestEvent) error {
 	return e.JSON(http.StatusOK, res)
 }
 
-// acceptInvite turns a pending invite into membership (role editor) for the caller.
+// Validate and consume the same invitation atomically. Leaving a list
+// cancels pending invitations and must not race a stale acceptance.
 func acceptInvite(e *core.RequestEvent) error {
-	inv, err := e.App.FindRecordById("list_invites", e.Request.PathValue("id"))
-	if err != nil {
-		return apis.NewNotFoundError("Invitation not found.", nil)
-	}
-	if inv.GetString("user") != e.Auth.Id {
-		return apis.NewForbiddenError("This invitation is not for you.", nil)
-	}
-	listId := inv.GetString("list")
-	role := inv.GetString("role")
-	if role == "" {
-		role = "editor"
-	}
-	if memberRole(e.App, listId, e.Auth.Id) == "" {
-		col, err := e.App.FindCollectionByNameOrId("list_members")
+	var listID, name string
+	err := e.App.RunInTransaction(func(tx core.App) error {
+		inv, err := tx.FindRecordById("list_invites", e.Request.PathValue("id"))
+		if err != nil {
+			return apis.NewNotFoundError("Invitation not found.", nil)
+		}
+		if inv.GetString("user") != e.Auth.Id {
+			return apis.NewForbiddenError("This invitation is not for you.", nil)
+		}
+		listID = inv.GetString("list")
+		if err := joinAsAdmin(tx, listID, e.Auth.Id); err != nil {
+			return apis.NewBadRequestError("Could not accept the invitation.", err)
+		}
+		list, err := tx.FindRecordById("shopping_lists", listID)
 		if err != nil {
 			return err
 		}
-		mrec := core.NewRecord(col)
-		mrec.Set("list", listId)
-		mrec.Set("user", e.Auth.Id)
-		mrec.Set("role", role)
-		if err := e.App.Save(mrec); err != nil {
-			return apis.NewBadRequestError("Could not join the list.", err)
-		}
+		name = list.GetString("name")
+		return tx.Delete(inv)
+	})
+	if err != nil {
+		return err
 	}
-	dropGuest(e.App, listId, e.Auth.Id)
-	_ = e.App.Delete(inv)
-	name := ""
-	if l, err := e.App.FindRecordById("shopping_lists", listId); err == nil {
-		name = l.GetString("name")
-	}
-	return e.JSON(http.StatusOK, map[string]any{"listId": listId, "name": name})
+	return e.JSON(http.StatusOK, map[string]any{"listId": listID, "name": name})
 }
 
 // declineInvite removes a pending invite for the caller.

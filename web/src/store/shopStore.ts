@@ -85,9 +85,13 @@ export const DEFAULT_LIST_ID = 'default';
 // Older clients saved a second copy of the active connection. The directory
 // is authoritative. A locally marked list may still carry an obsolete id.
 // Keep code-only invitations and genuine members without an invitation code.
+function normalizedList(list: SavedList): SavedList {
+    return list.isLocal && (list.recordId || list.code && list.autoSync === false)
+        ? { ...list, recordId: null, code: null, autoSync: false } : list;
+}
+
 function restoredBinding(saved: Pick<ServerWorkspace, 'activeListId' | 'lists' | 'sync'>) {
-    const lists = saved.lists.map(list => list.isLocal && (list.recordId || list.code && list.autoSync === false)
-        ? { ...list, recordId: null, code: null, autoSync: false } : list);
+    const lists = saved.lists.map(normalizedList);
     const active = lists.find(list => list.id === saved.activeListId);
     const recordId = active?.recordId || null;
     return { lists, sync: {
@@ -181,8 +185,8 @@ export interface ShopState extends ProductActions {
     // Multi-list actions
     createList: (name: string | null, emoji?: string) => string; // returns new list id, switches to it
     switchList: (id: string) => void;
-    deleteList: (id: string) => void;
-    setActiveListEmoji: (emoji: string) => void;
+    /** Apply a confirmed removal from the current workspace, including its offline data. */
+    discardLists: (ids: ReadonlySet<string>) => void;
     registerActiveListSync: (meta: { code: string | null; recordId: string | null }) => void;
 
     // Category Management
@@ -619,8 +623,9 @@ export const useShopStore = create<ShopState>()(
             switchList: (id) => {
                 const { activeListId, items, categories, catalogCategories, deletedItemIds, disabledProducts, disabledCategories, listName, sync, listCaches, lists } = get();
                 if (id === activeListId) return;
-                const target = lists.find(l => l.id === id);
-                if (!target) return;
+                const saved = lists.find(l => l.id === id);
+                if (!saved) return;
+                const target = normalizedList(saved);
                 // Save current active list's slice
                 const newCaches = {
                     ...listCaches,
@@ -629,6 +634,7 @@ export const useShopStore = create<ShopState>()(
                 const cached = newCaches[id];
                 set({
                     activeListId: id,
+                    ...(saved !== target ? { lists: lists.map(l => l.id === id ? target : l) } : {}),
                     listCaches: newCaches,
                     items: cached?.items ?? [],
                     categories: cached?.categories ?? catalogCategories,
@@ -653,47 +659,52 @@ export const useShopStore = create<ShopState>()(
                 get().refreshCatalogProjection();
             },
 
-            deleteList: (id) => {
-                const { lists, activeListId, listCaches } = get();
-                if (lists.length <= 1) return; // never delete the last list
-                const remaining = lists.filter(l => l.id !== id);
-                const newCaches = { ...listCaches };
-                delete newCaches[id];
-                if (id === activeListId) {
-                    // Switch to the first remaining list, loading its cache
-                    const next = remaining[0];
-                    const cached = newCaches[next.id];
-                    set((state) => ({
-                        lists: remaining,
-                        listCaches: newCaches,
-                        activeListId: next.id,
-                        items: cached?.items ?? [],
-                        categories: cached?.categories ?? state.catalogCategories,
+            discardLists: (ids) => {
+                const state = get();
+                const removed = state.lists.filter(l => ids.has(l.id));
+                if (!removed.length) return;
+                const origin = normalizeServerUrl(state.serverUrl || pb.baseURL);
+                const lists = state.lists.filter(l => !ids.has(l.id)).map(normalizedList);
+                const codes = new Set(removed.flatMap(l => l.code ? [l.code] : []));
+                for (const list of lists) if (list.code) codes.delete(list.code);
+                const history = state.sync.syncHistory.filter(h => !codes.has(typeof h === 'string' ? h : h.code));
+                if (!lists.length) {
+                    lists.push({ id: `list_${localId()}`, name: null, emoji: '🛒', code: null, recordId: null, isLocal: true, autoSync: false });
+                }
+                const caches = { ...state.listCaches };
+                for (const list of removed) delete caches[list.id];
+                const next = ids.has(state.activeListId) ? lists[0] : null;
+                const cached = next && caches[next.id];
+                // A workspace snapshot is only needed while a different server
+                // is active. Do not retain an old copy of what we just removed.
+                const workspaces = { ...state.serverWorkspaces };
+                delete workspaces[origin];
+                const sync = { ...state.sync, syncHistory: history };
+                set({
+                    lists, listCaches: caches, serverWorkspaces: workspaces,
+                    catalogEntries: state.catalogEntries.filter(e => e.origin !== origin || !ids.has(e.listId)),
+                    catalogInitializedScopes: state.catalogInitializedScopes.filter(key => {
+                        const [host, id] = key.split('\n');
+                        return host !== origin || !ids.has(id);
+                    }),
+                    ...(next ? {
+                        activeListId: next.id, listName: next.name,
+                        items: cached?.items ?? [], categories: cached?.categories ?? state.catalogCategories,
                         deletedItemIds: cached?.deletedItemIds ?? [],
                         disabledProducts: cached?.disabledProducts ?? [],
                         disabledCategories: cached?.disabledCategories ?? [],
-                        activeUsers: [],
-                        listName: cached?.listName ?? next.name,
+                        activeUsers: [], autoClearScheduled: null,
                         sync: {
-                            ...state.sync,
-                            connected: false, owner: false, accessDenied: false, transport: undefined, lastSync: null,
-                            code: next.code,
-                            recordId: next.recordId,
-                            msg: '',
-                            msgType: 'info' as const,
-                            syncVersion: 0,
-                            lastLocalInteraction: 0,
+                            ...sync, connected: false, owner: false, accessDenied: false,
+                            transport: undefined, lastSync: null, code: next.code, recordId: next.recordId,
+                            msg: '', msgType: 'info' as const, syncVersion: 0, lastLocalInteraction: 0,
                         },
-                    }));
-                } else {
-                    set({ lists: remaining, listCaches: newCaches });
+                    } : { sync }),
+                });
+                if (codes.size && codes.has(localStorage.getItem('shopListSyncCode') || '')) {
+                    localStorage.removeItem('shopListSyncCode');
                 }
-            },
-
-            setActiveListEmoji: (emoji) => {
-                set((state) => ({
-                    lists: state.lists.map(l => l.id === state.activeListId ? { ...l, emoji, pendingEmoji: true } : l),
-                }));
+                if (next) get().refreshCatalogProjection();
             },
 
             // Called when the active list becomes synced (create/join) or disconnects.

@@ -1,0 +1,1 @@
+Canvia el nom i l’emoji des de Les meves llistes. Si treus una llista del compte, desapareix dels teus dispositius i els altres membres la continuen veient. Si ets administrador, també pots esborrar-la per a tothom. Per eliminar llistes sincronitzades cal el servidor Haul 1.18 o posterior.

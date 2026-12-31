@@ -2,7 +2,7 @@
 // Adapted from SettingsModal so the new full-screen settings can create/join
 // shared lists and claim/login accounts without depending on that modal.
 import { useRef, useState } from 'react';
-import { localId } from '../../lib/localId';
+import { refreshLists } from '../../lib/listDirectory';
 import { actions } from '../../data/actions';
 import { pb, ensureGuestSession } from '../../lib/pocketbase';
 import { useShopStore } from '../../store/shopStore';
@@ -117,35 +117,13 @@ export function useAccountSync() {
         } finally { setBusy(false); }
     };
 
-    // Pull EVERY list this account is a member of into the local multi-list set,
-    // so the same account shows the same lists on any device. Non-destructive:
-    // merges by recordId, keeps existing local lists, then connects to one.
     const recoverLists = async (select = true): Promise<number> => {
-        const client = pb;
-        const token = client.authStore.token;
-        const uid = pb.authStore.record?.id;
-        if (!uid) return 0;
-        const members = await pb.collection('list_members').getFullList({ filter: pb.filter('user = {:id}', { id: uid }), expand: 'list' });
-        if (pb !== client || pb.authStore.token !== token) return 0;
-        const server = members
-            .map((m: any) => ({ recordId: m.expand?.list?.id as string, name: (m.expand?.list?.data?.listName ?? m.expand?.list?.name ?? null) as string | null, emoji: (m.expand?.list?.data?.emoji ?? '🛒') as string }))
-            .filter((l) => !!l.recordId);
-        if (!server.length) return 0;
-
-        const st = useShopStore.getState();
-        const known = new Map(st.lists.filter((l) => l.recordId).map((l) => [l.recordId as string, l.id] as const));
-        const additions = server
-            .filter((l) => !known.has(l.recordId))
-            .map((l) => ({ id: `list_${localId()}`, name: l.name, emoji: l.emoji, code: null, recordId: l.recordId, isLocal: false }));
-        if (additions.length) useShopStore.setState({ lists: [...st.lists, ...additions] });
-
-        // Switch to a recovered list so it connects (unless already on one of them).
-        const activeRecord = st.lists.find((l) => l.id === st.activeListId)?.recordId;
-        if (select && (!activeRecord || !server.some((l) => l.recordId === activeRecord))) {
-            const firstId = known.get(server[0].recordId) ?? additions[0]?.id;
-            if (firstId) useShopStore.getState().switchList(firstId);
+        try {
+            return await refreshLists(select);
+        } catch {
+            if (select) setError(a.offline);
+            return 0;
         }
-        return server.length;
     };
 
     const login = async (email: string, password: string) => {

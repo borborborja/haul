@@ -2,11 +2,13 @@ package com.bor_devs.shoplist.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.bor_devs.shoplist.data.prefs.Settings
 import com.bor_devs.shoplist.data.prefs.ListScope
+import com.bor_devs.shoplist.data.prefs.Settings
 import com.bor_devs.shoplist.data.prefs.SettingsDataStore
+import com.bor_devs.shoplist.data.repo.RemovalPlan
 import com.bor_devs.shoplist.data.repo.ShopRepository
 import com.bor_devs.shoplist.domain.AppMode
+import com.bor_devs.shoplist.domain.SavedList
 import com.bor_devs.shoplist.domain.SortOrder
 import com.bor_devs.shoplist.domain.ThemeMode
 import com.bor_devs.shoplist.domain.ViewMode
@@ -130,7 +132,6 @@ class MainViewModel @Inject constructor(
         repo.undoPurchases(changes, listId)
     fun addBackToList(id: String) = repo.addBackToList(id)
     fun clearPreviouslyUsed(planning: Boolean) = repo.clearPreviouslyUsed(planning)
-    fun setListName(name: String?) = repo.setListName(name)
 
     // ---- Categories ----
     fun addCategory(key: String, icon: String) = repo.addCategory(key, icon)
@@ -180,8 +181,10 @@ class MainViewModel @Inject constructor(
     // ---- Multi-list ("Les meves llistes") ----
     fun createLocalList(name: String, emoji: String = "🛒") = repo.createLocalList(name, emoji)
     fun switchList(id: String) = repo.switchList(id)
-    fun deleteList(id: String) = repo.deleteList(id)
-    fun setActiveListEmoji(emoji: String) = repo.setActiveListEmoji(emoji)
+    suspend fun removalPlan(target: ListScope) = repo.removalPlan(target)
+    suspend fun deleteList(plan: RemovalPlan, everyone: Boolean) = repo.deleteList(plan, everyone)
+    suspend fun editList(target: ListScope, list: SavedList, name: String?, emoji: String) =
+        repo.editList(target, list, name, emoji)
 
     suspend fun joinByCode(code: String) = repo.joinByCode(code)
     fun rotateCode() = repo.rotateCode()

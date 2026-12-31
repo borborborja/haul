@@ -12,13 +12,13 @@ El servidor elimina las identidades de invitado sin listas tras 90 días de inac
 
 | Imagen | Publicación |
 |---|---|
-| `ghcr.io/borborborja/haul:1.17.0` | Versión fijada por el tag de Git `v1.17.0` |
-| `ghcr.io/borborborja/haul:1.14` | Versión más reciente de la serie 1.14 |
+| `ghcr.io/borborborja/haul:1.18.0` | Versión fijada por el tag de Git `v1.18.0` |
+| `ghcr.io/borborborja/haul:1.18` | Versión más reciente de la serie 1.18 |
 | `ghcr.io/borborborja/haul:main` | Cada cambio del servidor o la web en `main` |
 | `ghcr.io/borborborja/haul:latest` | Compilaciones de `main` y de versiones etiquetadas |
 | `ghcr.io/borborborja/haul:sha-<sha>` | Compilación identificada por el hash corto del commit |
 
-Para evitar actualizaciones inesperadas, fija `SHOPLIST_IMAGE=ghcr.io/borborborja/haul:1.17.0` en `.env`. Cambia esta variable antes de instalar otra versión.
+Para evitar actualizaciones inesperadas, fija `SHOPLIST_IMAGE=ghcr.io/borborborja/haul:1.18.0` en `.env`. Cambia esta variable antes de instalar otra versión.
 
 ## Primer despliegue
 
@@ -37,6 +37,12 @@ docker compose -f compose.production.yml up -d --no-deps shoplist
 docker compose -f compose.production.yml ps shoplist
 docker compose -f compose.production.yml exec -T shoplist wget -qO- http://127.0.0.1:8090/api/shoplist/health
 ```
+
+### Gestión de listas en 1.18
+
+Actualiza el servidor antes que las aplicaciones. Comprueba que `GET /api/shoplist/health` devuelve `"supports_list_removal":true` y `"supports_list_details":true`. Los clientes anteriores conservan la sincronización. En un servidor anterior a 1.18, el cliente nuevo conserva las listas sincronizadas y pide actualizar el servidor para poder eliminarlas.
+
+La [migración 1800000016](pb_migrations/README.md) se aplica al arrancar. Las listas existentes conservan sus propietarios. Al salir el propietario de una lista, pasa a otro administrador si lo hay. Si solo quedan invitados, sus enlaces siguen funcionando y el siguiente administrador que acepte una invitación pasa a ser propietario. **Borrar para todos** elimina los productos, el historial y los enlaces de la lista. Para volver a una versión anterior, recupera el volumen de la copia previa a la actualización.
 
 ### Sincronización incremental en 1.14
 
@@ -72,8 +78,8 @@ Android actualiza Room hasta la versión 6 y conserva las ediciones pendientes a
 
 1. Sincroniza las versiones de `web/package.json`, `web/package-lock.json`, `web/src/data/version.ts`, los dos módulos de Android, los metadatos y los registros de cambios.
 2. Ejecuta las [pruebas locales](../README.md#verify-changes), sube el commit a `main` y comprueba los dos workflows.
-3. Etiqueta el commit verificado y publica el tag. Para la versión 1.17.0 se usa `git tag v1.17.0` seguido de `git push origin v1.17.0`.
-4. Comprueba que se pueden descargar la imagen `ghcr.io/borborborja/haul:1.17.0` y los dos APK firmados.
+3. Etiqueta el commit verificado y publica el tag. Para la versión 1.18.0 se usa `git tag v1.18.0` seguido de `git push origin v1.18.0`.
+4. Comprueba que se pueden descargar la imagen `ghcr.io/borborborja/haul:1.18.0` y los dos APK firmados.
 
 ## Backup de datos
 

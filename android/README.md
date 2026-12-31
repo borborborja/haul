@@ -11,6 +11,17 @@ The Android app works locally and with a [self-hosted Haul server](../backend/DE
 5. To join someone else’s list, choose **Join another list**. Your previous list remains in the list switcher. To stop syncing, use **Disconnect** in Settings. You keep a local copy. The server list and its existing links stay unchanged. Syncing the copy again creates a separate list.
 6. On a connected list, check the cloud button for unsent changes and retry. Room stores pending work through offline restarts. On reconnection, a check-off can merge with someone else’s edit to a note. For edits to the same field, the server accepts the last write.
 
+## Edit or remove a list
+
+Tap the title to open **My lists**. Tap any editable list’s emoji or pencil, select a new emoji, edit the name if needed and save. You can edit an inactive list without switching to it. Haul keeps offline edits and syncs them when it reconnects.
+
+Tap the bin next to the list to review what will happen before confirming.
+
+- A local list is deleted on this device. Removing the last list creates an empty local list.
+- **Remove from my account** leaves the list on all your devices. Other members keep their access and existing links still work. If the owner leaves, another administrator takes over when available. Device-only sessions leave just that session.
+- Administrators can tick **Delete for everyone**. This permanently deletes the shared list and its items and revokes its links and invitations. The checkbox starts unchecked.
+- Removing a synced list requires a connection and Haul server **1.18 or later**. Without confirmation, the app keeps your copy. To return to a list you left, accept a fresh invitation or explicitly use a valid code or link.
+
 ## Product labels
 
 In **Settings → Other → View options**, turn off **Show who added each item**. This hides “Added by…” in all product layouts, including history. “Bought by…” remains visible. The preference is local to the device and never changes the list or another shopper’s settings.

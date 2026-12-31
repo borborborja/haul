@@ -6,6 +6,7 @@ import { hasPendingWrite, parsePbDate } from '../lib/syncMeta';
 import { itemQueue } from '../lib/itemWriteQueue';
 import { mergeRemoteItems, type ItemRecord } from '../lib/itemSync';
 import { catalogCollections, catalogRows, listReader, pushPendingItems, type ListMetadata } from '../lib/listSync';
+import { syncListDetails } from '../lib/listDirectory';
 import { triggerHaptic } from '../utils/haptics';
 import type { ShopItem } from '../types';
 
@@ -40,10 +41,17 @@ export function useListSync() {
         const reconnect = async () => {
             if (!navigator.onLine || !await ensureGuestSession() || cancelled) return;
             try {
-                const list = await client.send<{ id: string }>('/api/shoplist/lists/join', {
-                    method: 'POST', body: { code: legacyCode },
+                const principal = client.authStore.record?.id;
+                const list = await client.send<{ id: string; userId?: string; removed?: boolean }>('/api/shoplist/lists/join', {
+                    method: 'POST', body: { code: legacyCode, restore: true },
                 });
-                if (!cancelled && client === pb) state().setSyncState({ recordId: list.id, connected: true });
+                if (cancelled || client !== pb || !principal || principal !== client.authStore.record?.id ||
+                    state().activeListId !== listId || state().sync.code !== legacyCode || state().sync.recordId) return;
+                if (list.removed === true) {
+                    if (list.userId !== principal || !list.id) throw new Error('Unconfirmed list removal');
+                    state().discardLists(new Set(state().lists.filter(l => l.id === listId ||
+                        (!l.isLocal && l.recordId === list.id)).map(l => l.id)));
+                } else if (list.id) state().setSyncState({ recordId: list.id, connected: true });
             } catch {
                 if (!cancelled) state().setSyncState({ transport: 'error' });
             }
@@ -123,15 +131,8 @@ export function useListSync() {
         const pushMetadata = async () => {
             const local = activeList();
             if (!metadata || !local || (!local.pendingName && !local.pendingEmoji)) return;
-            const data = { ...metadata.data,
-                ...(local.pendingName ? { listName: local.name } : {}),
-                ...(local.pendingEmoji ? { emoji: local.emoji } : {}) };
-            const list = await client.collection('shopping_lists').update<ListMetadata>(id, { data });
-            if (!current()) return;
-            useShopStore.setState(s => ({ lists: s.lists.map(l => l.id === listId ? {
-                ...l, pendingName: l.pendingName && l.name !== local.name, pendingEmoji: l.pendingEmoji && l.emoji !== local.emoji,
-            } : l) }));
-            applyMetadata(list);
+            const result = await syncListDetails(local);
+            if (result && current()) applyMetadata(result);
         };
         let pushing = false;
         let pushAgain = false;

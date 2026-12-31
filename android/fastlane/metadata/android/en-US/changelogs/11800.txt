@@ -1,0 +1,1 @@
+Edit list names and emojis in My lists. Remove a list from your account on all your devices while other members keep it. Administrators can also choose to delete it for everyone. Removing synced lists requires Haul server 1.18 or later.

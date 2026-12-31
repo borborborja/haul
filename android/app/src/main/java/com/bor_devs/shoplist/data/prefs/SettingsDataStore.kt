@@ -162,6 +162,30 @@ class SettingsDataStore @Inject constructor(
     }
 
     suspend fun setActiveListId(id: String) = edit { it[Keys.ACTIVE_LIST_ID] = id }
+
+    /** Commit the directory, history and active binding together. In particular
+     * a restart must never restore a deleted list from a stale sync code. */
+    suspend fun removeLists(state: Settings, removed: Set<String>, lists: List<SavedList>, active: SavedList,
+                            history: List<SyncHistoryItem>) = edit {
+        it[Keys.LISTS] = json.encodeToString(lists)
+        it[Keys.LIST_CACHES] = json.encodeToString(state.listCaches - removed - active.id)
+        it[Keys.LIST_EXTRAS] = json.encodeToString(state.listExtras - removed)
+        it[Keys.SYNC_HISTORY] = json.encodeToString(history)
+        if (state.activeListId in removed) {
+            it[Keys.ACTIVE_LIST_ID] = active.id
+            it.remove(Keys.AUTO_CLEAR_SCHEDULED)
+            if (active.name == null) it.remove(Keys.LIST_NAME) else it[Keys.LIST_NAME] = active.name
+            if (active.deviceOnly || active.code == null) it.remove(Keys.SYNC_CODE) else it[Keys.SYNC_CODE] = active.code
+            if (active.deviceOnly || active.recordId == null) it.remove(Keys.SYNC_RECORD_ID) else it[Keys.SYNC_RECORD_ID] = active.recordId
+        }
+    }
+
+    suspend fun updateListDetails(lists: List<SavedList>, active: SavedList?) = edit {
+        it[Keys.LISTS] = json.encodeToString(lists)
+        if (active != null) {
+            if (active.name == null) it.remove(Keys.LIST_NAME) else it[Keys.LIST_NAME] = active.name
+        }
+    }
     suspend fun setLists(lists: List<SavedList>) = edit { it[Keys.LISTS] = json.encodeToString(lists) }
     suspend fun setListCaches(caches: Map<String, List<CachedItem>>) = edit {
         it[Keys.LIST_CACHES] = json.encodeToString(caches)

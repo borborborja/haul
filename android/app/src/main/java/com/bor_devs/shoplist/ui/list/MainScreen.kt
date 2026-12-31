@@ -84,7 +84,6 @@ import com.bor_devs.shoplist.ui.components.GridItemCard
 import com.bor_devs.shoplist.ui.components.ItemRow
 import com.bor_devs.shoplist.ui.components.SegmentOption
 import com.bor_devs.shoplist.ui.components.SegmentedIconSwitch
-import com.bor_devs.shoplist.ui.components.RenameListDialog
 import com.bor_devs.shoplist.ui.i18n.LocalStrings
 import com.bor_devs.shoplist.ui.i18n.Strings
 import kotlinx.coroutines.delay
@@ -137,7 +136,6 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
     val mode = settings.appMode
     fun catIcon(key: String) = categories[key]?.icon ?: ""
 
-    var renaming by remember { mutableStateOf(false) }
     var completedExpanded by rememberSaveable { mutableStateOf(true) }
     var previouslyExpanded by rememberSaveable { mutableStateOf(true) }
     var showSwitcher by remember { mutableStateOf(false) }
@@ -358,14 +356,13 @@ fun MainScreen(vm: MainViewModel, actions: ProductActions, onOpenSettings: () ->
         }
     }
 
-    if (renaming) {
-        RenameListDialog(current = listName, onSave = { vm.setListName(it.ifBlank { null }); renaming = false }, onDismiss = { renaming = false })
-    }
     if (showSwitcher) {
         com.bor_devs.shoplist.ui.components.ListSwitcherSheet(
             lists = lists, activeListId = activeListId, counts = listCounts,
             onSwitch = { vm.switchList(it) }, onCreate = { name, emoji -> vm.createLocalList(name, emoji) },
-            onDelete = { vm.deleteList(it) }, onJoinByCode = vm::showJoin, onRename = if (canManage) ({ renaming = true }) else null, onDismiss = { showSwitcher = false },
+            server = settings.serverUrl, userId = settings.auth.userId,
+            onPrepareRemoval = vm::removalPlan, onDelete = vm::deleteList, onEdit = vm::editList,
+            onJoinByCode = vm::showJoin, onDismiss = { showSwitcher = false },
         )
     }
 }

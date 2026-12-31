@@ -26,6 +26,10 @@ Description: |
     New lists stay on your phone until you confirm sync. Review the
     server and account, then invite people or create a public link.
 
+    Edit the name and emoji of any of your lists. Leave a shared list
+    on all your devices or choose to delete it for everyone as an admin.
+    Removing synced lists requires Haul server 1.18 or later.
+
     Check off items or undo a purchase directly from an Android widget
     or a Wear OS tile. Hide the names of people who added products in
     View options. Purchase credits remain visible.
@@ -38,9 +42,9 @@ RepoType: git
 Repo: https://github.com/borborborja/haul.git
 
 Builds:
-  - versionName: 1.17.0
-    versionCode: 11700
-    commit: v1.17.0
+  - versionName: 1.18.0
+    versionCode: 11800
+    commit: v1.18.0
     subdir: android
     gradle:
       - yes
@@ -50,5 +54,5 @@ Builds:
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags
-CurrentVersion: 1.17.0
-CurrentVersionCode: 11700
+CurrentVersion: 1.18.0
+CurrentVersionCode: 11800

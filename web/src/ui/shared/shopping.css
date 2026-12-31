@@ -58,7 +58,23 @@
 .haul-sync-btn[data-status=error] { color: var(--danger); background: color-mix(in srgb, var(--danger) 9%, var(--surface)); }
 .haul-list-picker { gap: 8px; }
 .haul-list-picker [aria-current] { background: var(--tint); color: var(--green); }
-.haul-list-picker strong { flex: 1; text-align: start; }
+.haul-list-entry { display: flex; align-items: center; gap: 3px; }
+.haul-list-entry .haul-btn { flex: 1; min-width: 0; gap: 10px; padding: 8px 11px; }
+.haul-list-entry strong { flex: 1; min-width: 0; text-align: start; }
+.haul-list-entry small { display: block; font-size: 12px; font-weight: 500; color: var(--muted); }
+.haul-list-entry .haul-btn span, .haul-list-name span { font-size: 23px; }
+.haul-list-name { display: flex; align-items: center; gap: 10px; }
+.haul-list-emojis { border: 0; margin: 0; padding: 0; min-width: 0; }
+.haul-list-emojis legend { font-weight: 650; font-size: 14px; padding: 0 0 8px; }
+.haul-list-emojis > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(44px, 1fr)); gap: 4px; }
+.haul-list-emojis .haul-icon { width: 100%; font-size: 23px; }
+.haul-list-emojis .haul-icon[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--green); }
+.haul-list-removal p { margin: 0; line-height: 1.5; }
+.haul-list-removal .haul-check { font-weight: 700; color: var(--danger); }
+.haul-list-removal input { accent-color: #b82036; }
+.haul-list-removal .haul-error { display: flex; align-items: flex-start; gap: 9px; line-height: 1.45; }
+.haul-list-removal .haul-error svg { flex: none; }
+.haul-list-removal .haul-list-confirm { flex: 2; background: #b82036; color: white; border-color: transparent; }
 .haul-phone { --page-gap: clamp(12px, 4vw, 22px); max-width: 680px; margin: auto; min-height: 100dvh; }
 .haul-phone header { padding: calc(env(safe-area-inset-top) + 10px) var(--page-gap) 0; }
 .haul-phone .haul-titlebar { gap: 6px; margin: 0 -7px 12px 0; }
@@ -227,7 +243,7 @@
 }
 @media (max-width: 360px) {
     .haul-quick-field > svg { display: none; }
-    .haul-title button span:first-child { display: none; }
+    .haul-title button span:first-child { flex: none; font-size: .78em; }
     .haul-phone .haul-sync-btn { max-width: 41%; padding: 6px; }
     .haul-phone .haul-sync-btn[data-status=live] span { display: none; }
     .haul-phone .haul-sync-btn:has(b) span { display: none; }

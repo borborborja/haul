@@ -447,9 +447,11 @@ test('a local list needs confirmation even after login, reload and a network cha
     await close(other);
 
     await settings();
+    const parentToken = await page.evaluate(() => history.state?.haulModalToken ?? null);
     await button('Desconnecta').click();
     await page.locator('.haul-dialog .haul-btn-primary').click();
     await sharing.getByText('Llista local', { exact: true }).waitFor();
+    await page.waitForFunction(token => (history.state?.haulModalToken ?? null) === token, parentToken);
     await page.reload();
     await item(page, 'Arròs especial').waitFor();
     const detached = await stored(page);
@@ -546,4 +548,170 @@ test('a local 313-item list uploads with its custom suggestions without rate lim
     assert.equal(state.items.length, 313);
     assert.deepEqual(state.items.map(i => i.name).sort(), names.toSorted());
     assert.equal(state.catalogEntries.filter(row => row.collection === 'list_items').length, 313);
+});
+
+const byButton = (page, name) => page.getByRole('button', { name, exact: true });
+const listPicker = async page => {
+    await page.locator('.haul-title button').click();
+    await page.locator('.haul-list-picker').waitFor();
+};
+const openListAction = async (page, action, name) => {
+    await listPicker(page);
+    await byButton(page, action + ' · ' + name).click();
+};
+async function account(page, email, create) {
+    await byButton(page, 'Ajustos').click();
+    await page.getByPlaceholder('Correu electrònic').fill(email);
+    await page.getByPlaceholder('Contrasenya').fill('multi-list-regression');
+    await byButton(page, create ? 'Crea compte' : 'Entra').click();
+    if (create) {
+        await byButton(page, 'Surt').waitFor();
+        await byButton(page, 'Tanca').click();
+    } else {
+        // First login activates the recovered list with its own UI state.
+        await page.locator('.haul-quick input').waitFor();
+    }
+}
+const waitRemoved = (page, recordId) => page.waitForFunction(id =>
+    !JSON.parse(localStorage['shoplist-storage']).state.lists.some(l => l.recordId === id), recordId);
+const waitClose = async page => {
+    await page.locator('.haul-dialog').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !history.state?.haulModalToken);
+};
+
+test('list management edits an inactive emoji offline and removes the last local list without uploading it', async t => {
+    const page = await device(t, { width: 320 });
+    await page.locator('.haul-sync-btn[data-status=local]').click();
+    await byButton(page.getByRole('dialog'), 'Desa-la només en aquest navegador').click();
+    await close(page);
+    await add(page, 'Pomes');
+    const original = (await stored(page)).activeListId;
+    await listPicker(page);
+    await page.locator('.haul-list-picker .haul-btn-primary').click();
+    await page.locator('.haul-dialog input').fill('Festa');
+    await page.locator('.haul-dialog button[type=submit]').click();
+    await waitClose(page);
+    const second = (await stored(page)).activeListId;
+    await page.context().setOffline(true);
+    await openListAction(page, 'Edita la llista', 'La meva llista');
+    await byButton(page, '🍞').click();
+    assert.equal(await byButton(page, '🍞').getAttribute('aria-pressed'), 'true');
+    assert.ok(await page.locator('.haul-dialog').evaluate(e => e.scrollWidth <= e.clientWidth));
+    await byButton(page, 'Desa').click();
+    await waitClose(page);
+    const edited = await stored(page);
+    assert.equal(edited.activeListId, second);
+    assert.equal(edited.lists.find(l => l.id === original).emoji, '🍞');
+    await openListAction(page, 'Elimina la llista', 'Festa');
+    await page.getByText('Aquesta llista només és en aquest dispositiu.', { exact: false }).waitFor();
+    assert.equal(await page.locator('.haul-list-removal input').count(), 0);
+    await byButton(page, 'Elimina la llista').click();
+    await waitClose(page);
+    await item(page, 'Pomes').waitFor();
+    assert.match(await page.locator('.haul-title').textContent(), /🍞/);
+    await openListAction(page, 'Elimina la llista', 'La meva llista');
+    await page.getByText('Es crearà una llista local buida.').waitFor();
+    await byButton(page, 'Elimina la llista').click();
+    await waitClose(page);
+    await page.context().setOffline(false);
+    await page.reload();
+    await page.locator('.haul-quick input').waitFor();
+    const empty = await stored(page);
+    assert.equal(empty.lists.length, 1);
+    assert.equal(empty.lists[0].autoSync, false);
+    assert.notEqual(empty.activeListId, original);
+    assert.equal(empty.items.length, 0);
+    assert.deepEqual(empty.listCaches, {});
+    assert.equal(empty.sync.recordId, null);
+});
+
+test('list management removes an account on two devices, preserves others, and only rejoins by choice', async t => {
+    const owner = await device(t, { width: 1260 });
+    const mirror = await device(t, { width: 360 });
+    const editor = await device(t, { width: 320 });
+    const email = 'llevar@example.test';
+    await account(owner, email, true);
+    await add(owner, 'Compra conjunta');
+    const code = await invite(owner);
+    const id = (await stored(owner)).sync.recordId;
+    await joinList(editor, code);
+    await account(mirror, email, false);
+    await item(mirror, 'Compra conjunta').waitFor();
+    await openListAction(owner, 'Edita la llista', 'La meva llista');
+    await owner.locator('.haul-list-name input').fill('Compartida');
+    await byButton(owner, '🍎').click();
+    await byButton(owner, 'Desa').click();
+    await waitClose(owner);
+    for (const page of [mirror, editor]) {
+        await page.locator('.haul-title').filter({ hasText: 'Compartida' }).waitFor();
+        assert.match(await page.locator('.haul-title').textContent(), /🍎/);
+    }
+    await mirror.context().setOffline(true);
+    await openListAction(owner, 'Elimina la llista', 'Compartida');
+    await owner.getByText(/Els altres membres la continuaran veient/).waitFor();
+    await owner.getByText(/passarà a ser el propietari/).waitFor();
+    const all = owner.getByRole('checkbox', { name: 'Esborra per a tothom' });
+    assert.equal(await all.isChecked(), false);
+    await all.check();
+    await owner.getByRole('alert').filter({ hasText: 'Tothom perdrà' }).waitFor();
+    await all.uncheck();
+    await byButton(owner, 'Treu-la del meu compte').click();
+    await waitClose(owner);
+    await waitRemoved(owner, id);
+    await mirror.context().setOffline(false);
+    await waitRemoved(mirror, id);
+    await owner.reload();
+    await owner.locator('.haul-quick input').waitFor();
+    await byButton(owner, 'Ajustos').click();
+    const recovered = owner.waitForResponse(r => r.url().endsWith('/api/shoplist/lists/mine'));
+    await byButton(owner, 'Recuperar les meves llistes').click();
+    const directory = await (await recovered).json();
+    assert.ok(directory.removed.includes(id));
+    await byButton(owner, 'Tanca').click();
+    assert.equal((await stored(owner)).lists.some(l => l.recordId === id), false);
+    await item(editor, 'Compra conjunta').waitFor();
+    await add(editor, 'Encara compartida');
+    await synced(editor);
+    await joinList(owner, code);
+    await item(owner, 'Encara compartida').waitFor();
+    await mirror.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await mirror.waitForFunction(id => JSON.parse(localStorage['shoplist-storage']).state.lists.some(l => l.recordId === id), id);
+    await openListAction(owner, 'Elimina la llista', 'Compartida');
+    await all.check();
+    await byButton(owner, 'Esborra per a tothom').click();
+    await waitClose(owner);
+    for (const page of [owner, editor, mirror]) {
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+        await waitRemoved(page, id);
+        await page.reload();
+        await page.locator('.haul-quick input').waitFor();
+        assert.equal((await stored(page)).lists.some(l => l.recordId === id), false);
+    }
+});
+
+test('list management preserves the copy through server errors and clears the destructive choice on retry', async t => {
+    const page = await device(t, { width: 360 });
+    await add(page, 'Llet fresca');
+    await synced(page);
+    const id = (await stored(page)).sync.recordId;
+    await page.route('**/api/shoplist/lists/mine', route => route.fulfill({
+        status: 200, contentType: 'text/html; charset=utf-8', body: '<!doctype html><html></html>',
+    }));
+    await openListAction(page, 'Elimina la llista', 'La meva llista');
+    await page.getByRole('alert').filter({ hasText: '1.18' }).waitFor();
+    assert.equal(await page.locator('.haul-list-confirm').count(), 0);
+    await page.unroute('**/api/shoplist/lists/mine');
+    await byButton(page, 'Torna-ho a provar').click();
+    const all = page.getByRole('checkbox', { name: 'Esborra per a tothom' });
+    await all.check();
+    await page.route('**/api/shoplist/lists/*/remove', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await byButton(page, 'Esborra per a tothom').click();
+    await page.getByRole('alert').filter({ hasText: 'No s’ha pogut confirmar' }).waitFor();
+    assert.equal((await stored(page)).sync.recordId, id);
+    await byButton(page, 'Torna-ho a provar').click();
+    await byButton(page, 'Surt de la llista').waitFor();
+    assert.equal(await all.isChecked(), false);
+    await byButton(page, 'Cancel·la').click();
+    await waitClose(page);
+    await item(page, 'Llet fresca').waitFor();
 });

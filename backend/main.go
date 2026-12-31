@@ -107,7 +107,10 @@ func registerRoutes(app core.App, publicDir string) {
 	app.OnServe().Bind(&hook.Handler[*core.ServeEvent]{
 		Func: func(e *core.ServeEvent) error {
 			e.Router.GET("/api/shoplist/health", func(e *core.RequestEvent) error {
-				return e.JSON(http.StatusOK, map[string]any{"status": "ok", "supports_quantity": true, "supports_delta_sync": true})
+				return e.JSON(http.StatusOK, map[string]any{
+					"status": "ok", "supports_quantity": true, "supports_delta_sync": true,
+					"supports_list_removal": true, "supports_list_details": true,
+				})
 			})
 
 			e.Router.GET("/api/shoplist/setup", setupStatus)
@@ -115,6 +118,9 @@ func registerRoutes(app core.App, publicDir string) {
 			e.Router.POST("/api/shoplist/guests", createGuest)
 			e.Router.POST("/api/shoplist/account/claim", claimAccount).Bind(apis.RequireAuth("users"))
 			e.Router.POST("/api/shoplist/lists", createList).Bind(apis.RequireAuth("users"))
+			e.Router.GET("/api/shoplist/lists/mine", myLists).Bind(apis.RequireAuth("users"))
+			e.Router.PATCH("/api/shoplist/lists/{id}/details", editListDetails).Bind(apis.RequireAuth("users"))
+			e.Router.POST("/api/shoplist/lists/{id}/remove", removeList).Bind(apis.RequireAuth("users"))
 			e.Router.POST("/api/shoplist/lists/join", joinList).Bind(apis.RequireAuth("users"))
 			e.Router.POST("/api/shoplist/lists/{id}/rotate-code", rotateCode).Bind(apis.RequireAuth("users"))
 			e.Router.GET("/api/shoplist/lists/{id}/sync", syncList).Bind(apis.RequireAuth("users"))
@@ -551,7 +557,8 @@ func createList(e *core.RequestEvent) error {
 
 func joinList(e *core.RequestEvent) error {
 	var body struct {
-		Code string `json:"code"`
+		Code    string `json:"code"`
+		Restore bool   `json:"restore"`
 	}
 	if err := e.BindBody(&body); err != nil {
 		return apis.NewBadRequestError("Invalid request.", err)
@@ -561,30 +568,36 @@ func joinList(e *core.RequestEvent) error {
 		return apis.NewBadRequestError("An invitation code is required.", nil)
 	}
 
-	list, err := e.App.FindFirstRecordByFilter("shopping_lists", "invite_code = {:code}", dbx.Params{"code": code})
-	if err != nil {
-		return apis.NewNotFoundError("Invitation code not found.", nil)
-	}
-
-	existing, _ := e.App.FindFirstRecordByFilter(
-		"list_members",
-		"list = {:list} && user = {:user}",
-		dbx.Params{"list": list.Id, "user": e.Auth.Id},
-	)
-	if existing == nil {
-		members, err := e.App.FindCollectionByNameOrId("list_members")
+	var list *core.Record
+	var removed bool
+	err := e.App.RunInTransaction(func(tx core.App) error {
+		var err error
+		list, err = tx.FindFirstRecordByFilter("shopping_lists", "invite_code = {:code}", dbx.Params{"code": code})
 		if err != nil {
-			return err
+			return apis.NewNotFoundError("Invitation code not found.", nil)
 		}
-		member := core.NewRecord(members)
-		member.Set("list", list.Id)
-		member.Set("user", e.Auth.Id)
-		member.Set("role", "editor")
-		if err := e.App.Save(member); err != nil {
+		if body.Restore {
+			// A stored legacy code is not an explicit invitation. A second
+			// device reconnecting must not silently reverse an account leave.
+			if err := tx.DB().NewQuery("SELECT EXISTS(SELECT 1 FROM _haul_list_removals WHERE user_id = {:user} AND list_id = {:list})").
+				Bind(dbx.Params{"user": e.Auth.Id, "list": list.Id}).Row(&removed); err != nil {
+				return err
+			}
+			if removed {
+				return nil
+			}
+		}
+		if err := joinAsAdmin(tx, list.Id, e.Auth.Id); err != nil {
 			return apis.NewBadRequestError("Could not join the list.", err)
 		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
-
+	if removed {
+		return e.JSON(http.StatusOK, map[string]any{"removed": true, "userId": e.Auth.Id, "id": list.Id})
+	}
 	return e.JSON(http.StatusOK, map[string]any{"id": list.Id, "name": list.GetString("name"), "inviteCode": code})
 }
 
